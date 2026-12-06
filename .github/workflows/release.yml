@@ -77,13 +77,18 @@ jobs:
         run: |
           rustup update stable --no-self-update
           rustup target add aarch64-linux-android
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
-          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          ndk="${ANDROID_NDK_LATEST_HOME:-$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)}"
+          test -f "$ndk/source.properties"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          {
+            echo "NDK_HOME=$ndk"
+            echo "ANDROID_NDK_HOME=$ndk"
+          } >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
       - run: npm ci
-      - run: npm run tauri -- android init --ci
+      - run: npm run tauri -- android init --ci --skip-targets-install
       - run: npm run tauri -- android build --ci --apk --target aarch64
       - name: Sign and verify APK
         env:
