@@ -32,27 +32,30 @@
                         <span>◫</span>
                         Overview
                     </button>
-                    <button class="nav-item" data-view="terminal">
+                    <button class="nav-item" data-view="terminal" hidden>
                         <span>⌘</span>
                         Terminal
                     </button>
-                    <button class="nav-item" data-view="docker">
+                    <button class="nav-item" data-view="docker" hidden>
                         <span>▣</span>
-                        Docker & Compose
+                        Docker
                     </button>
-                    <button class="nav-item" data-view="files">
+                    <button class="nav-item" data-view="compose" hidden>
+                        <span>▣</span>Compose
+                    </button>
+                    <button class="nav-item" data-view="files" hidden>
                         <span>▤</span>
                         Files
                     </button>
-                    <button class="nav-item" data-view="vms">
+                    <button class="nav-item" data-view="vms" hidden>
                         <span>◇</span>
                         Virtual machines
                     </button>
-                    <button class="nav-item" data-view="nginx">
+                    <button class="nav-item" data-view="nginx" hidden>
                         <span>⇄</span>
                         Nginx
                     </button>
-                    <button class="nav-item" data-view="firewall">
+                    <button class="nav-item" data-view="firewall" hidden>
                         <span>⬡</span>
                         Firewall
                     </button>
@@ -135,8 +138,14 @@
                         <div class="section-heading">
                             <div>
                                 <h2>Your servers</h2>
-                                <p>Select a server to start managing it.</p>
+                                <p>Select a server to connect over SSH.</p>
                             </div>
+                        </div>
+                        <div class="server-connection">
+                            <p data-server-connection role="status"></p>
+                            <button class="secondary" data-disconnect hidden>
+                                Disconnect
+                            </button>
                         </div>
                         <div class="server-list" data-server-list></div>
                         <div class="empty" data-empty>
@@ -150,9 +159,6 @@
                                 <h2>Terminal</h2>
                                 <p>A secure shell for your selected server.</p>
                             </div>
-                            <button class="secondary" data-terminal-connect>
-                                Connect terminal
-                            </button>
                         </div>
                         <div class="terminal-wrap">
                             <div class="terminal-bar">
@@ -170,101 +176,49 @@
                     </section>
                     <section class="workspace" data-screen="docker" hidden>
                         <div class="panel-header">
-                            <div>
-                                <h2>Docker & Compose</h2>
-                                <p>
-                                    Inspect and manage containers and Compose
-                                    projects.
-                                </p>
-                            </div>
-                            <button
-                                class="secondary"
-                                data-operation="docker.list"
-                            >
+                            <div><h2>Containers</h2></div>
+                            <button class="secondary" data-resource-refresh>
                                 ↻ Refresh
                             </button>
                         </div>
                         <div class="action-row">
                             <label>
-                                Container
+                                Search containers
                                 <input
-                                    data-arg="target"
-                                    placeholder="Name or ID"
+                                    data-container-search
+                                    type="search"
+                                    placeholder="Name, ID, or image"
                                 />
                             </label>
-                            <button
-                                class="secondary"
-                                data-operation="docker.start"
-                            >
-                                Start
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="docker.stop"
-                            >
-                                Stop
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="docker.restart"
-                            >
-                                Restart
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="docker.logs"
-                            >
-                                View logs
-                            </button>
-                        </div>
-                        <div class="action-row">
                             <label>
-                                Compose service
-                                <input
-                                    data-arg="service"
-                                    placeholder="Service directory name"
-                                />
+                                Status
+                                <select data-container-filter>
+                                    <option value="">All statuses</option>
+                                </select>
                             </label>
-                            <button
-                                class="secondary"
-                                data-operation="compose.list"
-                            >
-                                List services
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="compose.status"
-                            >
-                                Compose status
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="compose.start"
-                            >
-                                Compose start
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="compose.stop"
-                            >
-                                Compose stop
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="compose.restart"
-                            >
-                                Restart
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="compose.logs"
-                            >
-                                Logs
+                        </div>
+                        <p
+                            class="resource-message"
+                            data-resource-message
+                            role="status"
+                        ></p>
+                        <div class="resource-list" data-resource-list></div>
+                        <pre class="output" data-output="docker" hidden></pre>
+                    </section>
+                    <section class="workspace" data-screen="compose" hidden>
+                        <div class="panel-header">
+                            <div><h2>Docker Compose</h2></div>
+                            <button class="secondary" data-resource-refresh>
+                                ↻ Refresh
                             </button>
                         </div>
-                        <pre class="output" data-output="docker">
-Select a server and refresh to see containers.</pre
-                        >
+                        <p
+                            class="resource-message"
+                            data-resource-message
+                            role="status"
+                        ></p>
+                        <div class="resource-list" data-resource-list></div>
+                        <pre class="output" data-output="compose" hidden></pre>
                     </section>
                     <section class="workspace" data-screen="files" hidden>
                         <div class="panel-header">
@@ -275,12 +229,8 @@ Select a server and refresh to see containers.</pre
                         </div>
                         <div class="action-row">
                             <label>
-                                Path
-                                <input
-                                    data-file-path
-                                    value="/"
-                                    aria-label="File path"
-                                />
+                                Directory
+                                <input data-file-path value="/" />
                             </label>
                             <button
                                 class="secondary"
@@ -288,35 +238,51 @@ Select a server and refresh to see containers.</pre
                             >
                                 Browse
                             </button>
-                            <button
-                                class="secondary"
-                                data-operation="files.read"
-                            >
-                                Open file
-                            </button>
-                            <button
-                                class="primary"
-                                data-operation="files.write"
-                            >
-                                Save file
-                            </button>
-                        </div>
-                        <div class="file-browser">
                             <button class="secondary" data-file-parent>
                                 ↑ Parent directory
                             </button>
+                        </div>
+                        <div class="file-browser">
+                            <form class="action-row" data-file-create>
+                                <label>
+                                    New file
+                                    <input
+                                        name="name"
+                                        required
+                                        placeholder="File name"
+                                    />
+                                </label>
+                                <button class="secondary" type="submit">
+                                    Create file
+                                </button>
+                            </form>
                             <div class="file-list" data-file-list>
-                                <p>Enter a path to browse or open a file.</p>
+                                <p>Enter a path to browse files.</p>
                             </div>
                         </div>
-                        <label class="editor-label">
-                            FILE EDITOR
-                            <textarea
-                                data-file-content
-                                spellcheck="false"
-                                placeholder="Open a file to edit its contents"
-                            ></textarea>
-                        </label>
+                        <div class="file-editor" data-file-editor hidden>
+                            <div class="panel-header">
+                                <strong data-file-name></strong>
+                                <div class="resource-actions">
+                                    <button class="secondary" data-file-close>
+                                        Close
+                                    </button>
+                                    <button
+                                        class="primary"
+                                        data-operation="files.write"
+                                    >
+                                        Save file
+                                    </button>
+                                </div>
+                            </div>
+                            <label class="editor-label">
+                                FILE EDITOR
+                                <textarea
+                                    data-file-content
+                                    spellcheck="false"
+                                ></textarea>
+                            </label>
+                        </div>
                     </section>
                     <section class="workspace" data-screen="vms" hidden>
                         <div class="panel-header">
@@ -324,34 +290,16 @@ Select a server and refresh to see containers.</pre
                                 <h2>Virtual machines</h2>
                                 <p>View and manage your virtual machines.</p>
                             </div>
-                            <button class="secondary" data-operation="vm.list">
+                            <button class="secondary" data-resource-refresh>
                                 ↻ Refresh
                             </button>
                         </div>
-                        <div class="action-row">
-                            <label>
-                                Virtual machine
-                                <input
-                                    data-arg="target"
-                                    placeholder="Name or ID"
-                                />
-                            </label>
-                            <button class="secondary" data-operation="vm.start">
-                                Start
-                            </button>
-                            <button class="secondary" data-operation="vm.stop">
-                                Stop
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="vm.restart"
-                            >
-                                Restart
-                            </button>
-                        </div>
-                        <pre class="output" data-output="vms">
-Select a server and refresh to see virtual machines.</pre
-                        >
+                        <p
+                            class="resource-message"
+                            data-resource-message
+                            role="status"
+                        ></p>
+                        <div class="resource-list" data-resource-list></div>
                     </section>
                     <section class="workspace" data-screen="nginx" hidden>
                         <div class="panel-header">
@@ -431,47 +379,36 @@ Select a server and list Nginx sites.</pre
                                 <h2>Firewall</h2>
                                 <p>Inspect and manage firewall rules.</p>
                             </div>
-                            <button
-                                class="secondary"
-                                data-operation="firewall.status"
-                            >
-                                ↻ Status
+                            <button class="secondary" data-resource-refresh>
+                                ↻ Refresh
                             </button>
                         </div>
                         <div class="action-row">
-                            <label>
-                                Port
-                                <input
+                            <label
+                                >Port<input
                                     data-arg="port"
                                     type="number"
                                     min="1"
                                     max="65535"
-                                    placeholder="443"
-                                />
-                            </label>
-                            <label>
-                                Protocol
-                                <select data-arg="protocol">
+                                    placeholder="443" /></label
+                            ><label
+                                >Protocol<select data-arg="protocol">
                                     <option>tcp</option>
                                     <option>udp</option>
-                                </select>
-                            </label>
-                            <button
+                                </select></label
+                            ><button
                                 class="secondary"
                                 data-operation="firewall.allow"
                             >
                                 Allow
                             </button>
-                            <button
-                                class="secondary"
-                                data-operation="firewall.delete"
-                            >
-                                Delete rule
-                            </button>
                         </div>
-                        <pre class="output" data-output="firewall">
-Select a server and check firewall status.</pre
-                        >
+                        <p
+                            class="resource-message"
+                            data-resource-message
+                            role="status"
+                        ></p>
+                        <div class="resource-list" data-resource-list></div>
                     </section>
                 </div>
             </main>
@@ -629,6 +566,16 @@ Select a server and check firewall status.</pre
                 </div>
             </form>
         </dialog>
+        <template data-resource-template>
+            <article class="resource-row">
+                <div class="resource-info">
+                    <strong data-resource-name></strong>
+                    <small data-resource-detail></small>
+                </div>
+                <span class="resource-status" data-resource-status></span>
+                <div class="resource-actions" data-resource-actions></div>
+            </article>
+        </template>
         <template data-server-template>
             <article class="server-card">
                 <button class="server-select">

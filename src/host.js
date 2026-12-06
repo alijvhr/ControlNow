@@ -39,18 +39,77 @@ const lines = (value) => {
         throw fail('lines must be between 1 and 1000');
     return n;
 };
+const safeName = (value) => /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(value);
+const rowAction = (label, action, args, confirm) => ({
+    label,
+    action,
+    args,
+    ...(confirm ? { confirm } : {}),
+});
+const lifecycle = (status) => {
+    const value = status.toLowerCase();
+    if (
+        /paused|restarting|dead|failed|unhealthy|unknown|crashed|blocked/.test(
+            value,
+        )
+    )
+        return 'warning';
+    if (/^(up|running)(\b|\s)/.test(value)) return 'positive';
+    return 'neutral';
+};
 
 export async function operate(profile, body) {
     if (!body || typeof body !== 'object' || typeof body.action !== 'string')
         throw fail('action is required');
     const action = body.action;
-    if (['files.list', 'files.read', 'files.write'].includes(action))
+    if (
+        ['files.list', 'files.read', 'files.create', 'files.write'].includes(
+            action,
+        )
+    )
         return invoke('ssh_files', { profile, request: body });
-    if (action === 'docker.list')
-        return command(
+    if (action === 'docker.list') {
+        const { output } = await command(
             profile,
-            "docker ps -a --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}'",
+            "docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}'",
         );
+        return {
+            items: output
+                .split('\n')
+                .filter((line) => /^[0-9a-f]{64}\t/.test(line))
+                .map((line) => {
+                    const [
+                        id,
+                        container,
+                        image,
+                        status = 'unknown',
+                        detail = '',
+                    ] = line.split('\t');
+                    const args = { container: id };
+                    const active = ['running', 'paused', 'restarting'].includes(
+                        status,
+                    );
+                    return {
+                        id,
+                        name: container,
+                        detail: [image, id.slice(0, 12), detail].join(' · '),
+                        status,
+                        tone: lifecycle(`${status} ${detail}`),
+                        actions: [
+                            rowAction(
+                                active ? 'Stop' : 'Start',
+                                `docker.${active ? 'stop' : 'start'}`,
+                                args,
+                            ),
+                            ...(status !== 'paused'
+                                ? [rowAction('Restart', 'docker.restart', args)]
+                                : []),
+                            rowAction('Logs', 'docker.logs', args),
+                        ],
+                    };
+                }),
+        };
+    }
     if (/^docker\.(start|stop|restart|logs)$/.test(action)) {
         const verb = action.split('.')[1],
             container = quote(name(body.container, 'container'));
@@ -62,11 +121,52 @@ export async function operate(profile, body) {
             120000,
         );
     }
-    if (action === 'compose.list')
-        return command(
+    if (action === 'compose.list') {
+        const { output } = await command(
             profile,
-            "find /opt/services -mindepth 2 -maxdepth 2 -type f \\( -name compose.yaml -o -name compose.yml -o -name docker-compose.yml -o -name docker-compose.yaml \\) -printf '%h\\n' | sort -u",
+            `for dir in /opt/services/*; do [ -d "$dir" ] || continue; found=; for file in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do if [ -f "$dir/$file" ]; then found=$file; break; fi; done; [ -n "$found" ] || continue; states=$(cd -- "$dir" && docker compose ps -a --format '{{.State}}' 2>/dev/null) || states=unknown; states=$(printf '%s' "$states" | tr '\\n' ','); printf '%s\\t%s\\t%s\\n' "\${dir##*/}" "$found" "$states"; done`,
         );
+        return {
+            items: output
+                .split('\n')
+                .filter(Boolean)
+                .map((line) => {
+                    const [service, file, states = ''] = line.split('\t');
+                    const values = [
+                        ...new Set(states.split(',').filter(Boolean)),
+                    ].sort();
+                    const running = values.some(
+                        (state) => state.toLowerCase() === 'running',
+                    );
+                    const status = values.length
+                        ? values.join(', ')
+                        : 'Not started';
+                    const args = { service };
+                    return {
+                        id: service,
+                        name: service,
+                        detail: file,
+                        status,
+                        tone: values.some(
+                            (state) => lifecycle(state) === 'warning',
+                        )
+                            ? 'warning'
+                            : running
+                              ? 'positive'
+                              : 'neutral',
+                        actions: safeName(service)
+                            ? [
+                                  rowAction('Status', 'compose.status', args),
+                                  rowAction('Start', 'compose.start', args),
+                                  rowAction('Stop', 'compose.stop', args),
+                                  rowAction('Restart', 'compose.restart', args),
+                                  rowAction('Logs', 'compose.logs', args),
+                              ]
+                            : [],
+                    };
+                }),
+        };
+    }
     if (/^compose\.(status|start|stop|restart|logs)$/.test(action)) {
         const service = quote(`/opt/services/${name(body.service, 'service')}`),
             verb = action.split('.')[1];
@@ -83,7 +183,54 @@ export async function operate(profile, body) {
             120000,
         );
     }
-    if (action === 'vm.list') return command(profile, 'virsh list --all');
+    if (action === 'vm.list') {
+        const { output } = await command(
+            profile,
+            'export LC_ALL=C; domains=$(virsh list --all --name) || exit; printf \'%s\\n\' "$domains" | while IFS= read -r domain; do [ -n "$domain" ] || continue; state=$(virsh domstate --domain "$domain") || state=unknown; printf \'%s\\t%s\\n\' "$domain" "$state"; done',
+        );
+        return {
+            items: output
+                .split('\n')
+                .filter(Boolean)
+                .map((line) => {
+                    const [domain, status = 'Unknown'] = line.split('\t');
+                    const active = [
+                        'running',
+                        'blocked',
+                        'paused',
+                        'in shutdown',
+                        'pmsuspended',
+                    ].includes(status);
+                    const args = { name: domain };
+                    return {
+                        id: domain,
+                        name: domain,
+                        detail: '',
+                        status,
+                        tone: lifecycle(status),
+                        actions:
+                            safeName(domain) && status !== 'unknown'
+                                ? [
+                                      rowAction(
+                                          active ? 'Stop' : 'Start',
+                                          `vm.${active ? 'stop' : 'start'}`,
+                                          args,
+                                      ),
+                                      ...(status === 'running'
+                                          ? [
+                                                rowAction(
+                                                    'Restart',
+                                                    'vm.restart',
+                                                    args,
+                                                ),
+                                            ]
+                                          : []),
+                                  ]
+                                : [],
+                    };
+                }),
+        };
+    }
     if (/^vm\.(start|stop|restart)$/.test(action)) {
         const verb = { start: 'start', stop: 'shutdown', restart: 'reboot' }[
             action.split('.')[1]
@@ -131,9 +278,57 @@ export async function operate(profile, body) {
         const script = `set -eu; exec 9</etc/nginx; flock -x 9; from=${quote(from)}; to=${quote(to)}; mkdir -p -- "$(dirname -- "$to")"; [ -f "$from" ] && [ ! -L "$from" ] || { echo 'Source site does not exist or is not a regular file' >&2; exit 1; }; [ ! -e "$to" ] && [ ! -L "$to" ] || { echo 'Destination site already exists' >&2; exit 1; }; mv -T -- "$from" "$to"; if nginx -t && systemctl reload nginx; then echo 'Nginx configuration updated'; else mv -T -- "$to" "$from"; nginx -t && systemctl reload nginx || echo 'Rollback reload failed' >&2; exit 1; fi`;
         return command(profile, script, 120000);
     }
-    if (action === 'firewall.status')
-        return command(profile, 'ufw status numbered');
+    if (action === 'firewall.status') {
+        const { output } = await command(
+            profile,
+            'LC_ALL=C ufw status numbered',
+        );
+        const summary = output.match(/^Status:\s*(.+)$/im)?.[1] ?? 'Unknown';
+        const items = output.split('\n').flatMap((line) => {
+            const match = line.trimEnd().match(/^\[\s*(\d+)\]\s+(.+)$/);
+            if (!match) return [];
+            const [, index, rule] = match;
+            const columns = rule.split(/\s{2,}/);
+            return [
+                {
+                    id: index,
+                    name: columns[0],
+                    detail: columns.slice(2).join(' · '),
+                    status: columns[1] ?? 'Rule',
+                    tone: /\b(?:DENY|REJECT)\b/i.test(columns[1] ?? '')
+                        ? 'warning'
+                        : /^ALLOW\b/.test(columns[1] ?? '')
+                          ? 'positive'
+                          : 'neutral',
+                    actions: [
+                        rowAction(
+                            'Delete',
+                            'firewall.delete',
+                            { index: Number(index), rule },
+                            `Delete rule ${rule}?`,
+                        ),
+                    ],
+                },
+            ];
+        });
+        return { items, summary: `UFW: ${summary}` };
+    }
     if (action === 'firewall.allow' || action === 'firewall.delete') {
+        if (action === 'firewall.delete' && body.index !== undefined) {
+            const index = Number(body.index);
+            if (
+                !Number.isSafeInteger(index) ||
+                index < 1 ||
+                typeof body.rule !== 'string' ||
+                !body.rule ||
+                /[\r\n]/.test(body.rule)
+            )
+                throw fail('Invalid firewall rule');
+            return command(
+                profile,
+                `set -eu; export LC_ALL=C; exec 9</etc/ufw; flock -x 9; current=$(ufw status numbered); current=$(printf '%s\\n' "$current" | sed -n 's/^\\[ *${index}\\] *//p' | sed 's/[[:space:]]*$//'); [ "$current" = ${quote(body.rule)} ] || { echo 'Firewall rule changed; refresh and try again' >&2; exit 1; }; ufw --force delete ${index}`,
+            );
+        }
         const port = Number(body.port);
         if (
             !Number.isInteger(port) ||
@@ -144,7 +339,7 @@ export async function operate(profile, body) {
             throw fail('Invalid port or protocol');
         return command(
             profile,
-            `ufw ${action.endsWith('delete') ? '--force delete allow' : 'allow'} ${port}/${body.protocol}`,
+            `exec 9</etc/ufw; flock -x 9 && ufw ${action.endsWith('delete') ? '--force delete allow' : 'allow'} ${port}/${body.protocol}`,
         );
     }
     throw fail('Unknown operation');

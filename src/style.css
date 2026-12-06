@@ -829,3 +829,84 @@ dialog::backdrop {
         13px/1.6 ui-monospace,
         monospace;
 }
+
+.server-connection,
+.resource-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.server-connection p,
+.resource-message {
+    color: var(--muted);
+    font-size: 12px;
+}
+.server-connection p:empty,
+.resource-message:empty {
+    display: none;
+}
+.resource-list {
+    display: grid;
+    gap: 8px;
+}
+.resource-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+}
+.resource-info {
+    flex: 1;
+    min-width: 150px;
+    overflow-wrap: anywhere;
+}
+.resource-info strong,
+.resource-info small {
+    display: block;
+}
+.resource-info strong {
+    font-size: 13px;
+}
+.resource-info small {
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 5px;
+}
+.resource-status {
+    border-radius: 5px;
+    padding: 5px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    background: var(--white);
+}
+.resource-status[data-tone='positive'] {
+    color: var(--dark);
+    background: var(--accent);
+}
+.resource-status[data-tone='neutral'] {
+    color: var(--muted);
+    background: var(--white);
+}
+.resource-status[data-tone='warning'] {
+    color: var(--danger);
+    background: var(--white);
+}
+.resource-actions .secondary {
+    padding: 8px 10px;
+}
+.file-editor {
+    margin-top: 20px;
+}
+.file-editor .panel-header {
+    margin-bottom: 0;
+}
+.file-editor [data-file-name] {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}

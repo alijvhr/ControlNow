@@ -227,6 +227,29 @@ pub async fn files(profile: &Profile, request: FileAction) -> Result<FileResult>
             .collect();
         return Ok(FileResult::Directory { path, entries });
     }
+    if action == "files.create" {
+        let mut file = sftp
+            .open_with_flags_and_attributes(
+                &path,
+                OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
+                FileAttributes {
+                    permissions: Some(0o600),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(error)?;
+        if let Err(create_error) = file.shutdown().await.map_err(error) {
+            sftp.remove_file(&path).await.ok();
+            return Err(create_error);
+        }
+        let hash = hash(&[]);
+        return Ok(FileResult::Read {
+            path,
+            content: String::new(),
+            hash,
+        });
+    }
     let attrs = sftp.symlink_metadata(&path).await.map_err(error)?;
     if !attrs.is_regular() {
         return Err("Select a regular file.".into());

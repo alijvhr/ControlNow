@@ -32,21 +32,44 @@ const state = {
     active: null,
     view: 'overview',
     socket: null,
+    connectionMessage: '',
+    resources: new Map(),
     hash: null,
     filePath: null,
     fileHost: null,
     directory: '/',
-    fileVersion: 0,
+    directoryRequest: null,
+    fileRequest: null,
+    directoryLoaded: false,
     savedContent: '',
 };
 const names = {
     overview: 'Overview',
     terminal: 'Terminal',
-    docker: 'Docker & Compose',
+    docker: 'Containers',
+    compose: 'Docker Compose',
     files: 'Files',
     vms: 'Virtual machines',
     nginx: 'Nginx',
     firewall: 'Firewall',
+};
+const inventories = {
+    docker: 'docker.list',
+    compose: 'compose.list',
+    vms: 'vm.list',
+    firewall: 'firewall.status',
+};
+const connected = () => Boolean(state.active && state.socket?.ready);
+const selectedProfile = () =>
+    state.profiles.find((profile) => profile.id === state.active);
+const renderConnection = () => {
+    $$('[data-view]').forEach((button) => {
+        button.hidden = button.dataset.view !== 'overview' && !connected();
+    });
+    $('[data-disconnect]').hidden = !state.socket;
+    const status = $('[data-server-connection]');
+    if (status.textContent !== state.connectionMessage)
+        status.textContent = state.connectionMessage;
 };
 const toast = (message) => {
     const el = $('[data-toast]');
@@ -61,9 +84,7 @@ const render = () => {
     const list = $('[data-server-list]');
     list.replaceChildren();
     $('[data-server-count]').textContent = state.profiles.length;
-    const active = state.profiles.find(
-        (profile) => profile.id === state.active,
-    );
+    const active = selectedProfile();
     $('[data-active-name]').textContent = active?.name || 'None';
     $('[data-empty]').hidden = state.profiles.length > 0;
     state.profiles.forEach((profile) => {
@@ -75,12 +96,20 @@ const render = () => {
         $('small', card).textContent =
             `${profile.username}@${profile.host}:${profile.port}`;
         $('.server-badge', card).textContent =
-            profile.id === state.active ? 'SELECTED' : 'SELECT SERVER';
+            profile.id === state.active
+                ? connected()
+                    ? 'CONNECTED'
+                    : state.socket
+                      ? 'CONNECTING'
+                      : 'RECONNECT'
+                : 'CONNECT';
         card.classList.toggle('selected', profile.id === state.active);
         list.append(card);
     });
+    renderConnection();
 };
 const applyProfiles = (profiles) => {
+    if (JSON.stringify(profiles) === JSON.stringify(state.profiles)) return;
     const before = state.profiles.find(
         (profile) => profile.id === state.active,
     );
@@ -101,7 +130,7 @@ const applyProfiles = (profiles) => {
         clearHost();
     }
     state.profiles = profiles;
-    state.active = after?.id ?? profiles[0]?.id ?? null;
+    state.active = after?.id ?? null;
     render();
 };
 const editor = CodeMirror.fromTextArea($('[data-file-content]'), {
@@ -122,18 +151,30 @@ const editorMode = (path) => {
     if (/\.sql$/.test(name)) return 'sql';
     return 'shell';
 };
-const resetFiles = () => {
+const closeFile = () => {
     state.hash = null;
     state.filePath = null;
     state.fileHost = null;
-    state.directory = '/';
-    state.fileVersion++;
     state.savedContent = '';
-    $('[data-file-path]').value = '/';
+    $('[data-file-editor]').hidden = true;
+    $('[data-file-name]').textContent = '';
     editor.setValue('');
     editor.clearHistory();
+};
+const resetFiles = () => {
+    closeFile();
+    state.directory = '/';
+    state.directoryRequest = null;
+    state.fileRequest = null;
+    state.directoryLoaded = false;
+    $('[data-file-path]').value = '/';
+    $('[data-file-create]').reset();
     $('[data-file-list]').replaceChildren();
 };
+const canCloseFile = () =>
+    !state.filePath ||
+    editor.getValue() === state.savedContent ||
+    confirm('Discard unsaved changes?');
 const showEntries = (data) => {
     state.directory = data.path;
     const list = $('[data-file-list]');
@@ -167,6 +208,7 @@ const showEntries = (data) => {
     });
 };
 const showView = (view) => {
+    if (view !== 'overview' && !connected()) return;
     state.view = view;
     $$('[data-screen]').forEach((screen) => {
         screen.hidden = screen.dataset.screen !== view;
@@ -180,8 +222,17 @@ const showView = (view) => {
     $('[data-page-name]').textContent = names[view];
     document.body.classList.remove('menu-open');
     $('[data-menu]').setAttribute('aria-expanded', 'false');
-    if (view === 'terminal') setTimeout(() => fit.fit(), 0);
-    if (view === 'files') setTimeout(() => editor.refresh(), 0);
+    if (view === 'terminal')
+        setTimeout(() => {
+            if (state.view !== 'terminal') return;
+            fit.fit();
+            terminal.focus();
+        }, 0);
+    if (view === 'files') {
+        if (!state.directoryLoaded && !state.directoryRequest)
+            browseDirectory(state.directory);
+        if (state.filePath) setTimeout(() => editor.refresh(), 0);
+    }
 };
 const terminal = new Terminal({
     cursorBlink: true,
@@ -193,16 +244,32 @@ const fit = new FitAddon();
 terminal.loadAddon(fit);
 terminal.open($('[data-terminal]'));
 terminal.writeln('Select a server and connect to start a shell.');
-const clearHost = () => {
+const clearHost = (message = '') => {
+    clearInterval(state.socket?.inventoryTimer);
     state.socket?.close().catch(() => {});
     state.socket = null;
+    state.connectionMessage = message;
     terminal.clear();
     terminal.reset();
     $('[data-terminal-label]').textContent = 'TERMINAL · DISCONNECTED';
     resetFiles();
-    $$('[data-output]').forEach((output) => {
-        output.textContent = 'Select an action to load data for this server.';
+    state.resources.clear();
+    $('[data-container-search]').value = '';
+    $('[data-container-filter]').replaceChildren(
+        new Option('All statuses', ''),
+    );
+    Object.keys(inventories).forEach((view) => {
+        const screen = $(`[data-screen="${view}"]`);
+        $('[data-resource-list]', screen).replaceChildren();
+        $('[data-resource-message]', screen).textContent = '';
     });
+    $$('[data-output]').forEach((output) => {
+        output.textContent = '';
+        if (output.closest('[data-screen="docker"], [data-screen="compose"]'))
+            output.hidden = true;
+    });
+    showView('overview');
+    render();
 };
 const terminalInput = (input) => {
     if (state.socket?.ready)
@@ -227,13 +294,10 @@ const needNative = () =>
     toast('Install ControlNow to connect directly over SSH.');
 const connect = async () => {
     if (!native) return needNative();
-    const profile = state.profiles.find(
-        (profile) => profile.id === state.active,
-    );
+    const profile = selectedProfile();
     if (!profile) return toast('Select a server first.');
-    state.socket?.close().catch(() => {});
+    if (state.socket) return;
     terminal.clear();
-    fit.fit();
     const label = $('[data-terminal-label]');
     const socket = nativeTerminal(
         profile,
@@ -244,7 +308,10 @@ const connect = async () => {
             if (event.kind === 'ready') {
                 socket.ready = true;
                 label.textContent = 'TERMINAL · CONNECTED';
-                terminal.focus();
+                state.connectionMessage = `Connected to ${profile.name}.`;
+                render();
+                refreshInventories();
+                socket.inventoryTimer = setInterval(refreshInventories, 60000);
             } else if (event.kind === 'output') {
                 terminal.write(
                     Uint8Array.from(atob(event.data), (byte) =>
@@ -252,80 +319,224 @@ const connect = async () => {
                     ),
                 );
             } else if (event.kind === 'error') {
+                socket.error = event.message;
                 terminal.writeln('\r\n' + event.message);
             } else if (event.kind === 'closed') {
-                state.socket = null;
-                label.textContent = 'TERMINAL · DISCONNECTED';
+                clearHost(
+                    socket.error || `Connection to ${profile.name} closed.`,
+                );
             }
         },
     );
     state.socket = socket;
+    state.connectionMessage = `Connecting to ${profile.name}…`;
     label.textContent = 'TERMINAL · CONNECTING';
+    render();
     try {
         await socket.start();
     } catch (error) {
         if (state.socket === socket) {
-            state.socket = null;
-            label.textContent = 'TERMINAL · DISCONNECTED';
-            toast(String(error));
+            clearHost(error.message ?? String(error));
         }
     }
 };
-const action = async (button) => {
-    if (!native) return needNative();
-    if (!state.active) return toast('Select a server first.');
-    const host = state.active;
-    const screen = button.closest('[data-screen]');
-    const actionName = button.dataset.operation;
-    const args = {};
-    if (
-        actionName === 'files.read' &&
-        state.filePath &&
-        editor.getValue() !== state.savedContent &&
-        !confirm('Discard unsaved changes?')
-    )
-        return;
-    $$('[data-arg]', screen).forEach((input) => {
-        if (input.value)
-            args[input.dataset.arg] =
-                input.type === 'number' ? Number(input.value) : input.value;
+const resourceActions = new WeakMap();
+const renderInventory = (view) => {
+    const inventory = state.resources.get(view);
+    if (!inventory) return;
+    const screen = $(`[data-screen="${view}"]`);
+    const list = $('[data-resource-list]', screen);
+    let items = inventory.items ?? [];
+    if (view === 'docker') {
+        const search = $('[data-container-search]').value.trim().toLowerCase();
+        const filter = $('[data-container-filter]');
+        const selected = filter.value;
+        const statuses = [...new Set(items.map((item) => item.status))].sort();
+        const options = [
+            ...new Set([...statuses, ...(selected ? [selected] : [])]),
+        ].sort();
+        if (
+            options.join('\n') !==
+            [...filter.options]
+                .slice(1)
+                .map((option) => option.value)
+                .join('\n')
+        ) {
+            filter.replaceChildren(
+                new Option('All statuses', ''),
+                ...options.map((status) => new Option(status, status)),
+            );
+            filter.value = selected;
+        }
+        items = items.filter(
+            (item) =>
+                (!selected || item.status === selected) &&
+                (!search ||
+                    [item.name, item.id, item.detail].some((value) =>
+                        value?.toLowerCase().includes(search),
+                    )),
+        );
+    }
+    const message = [
+        inventory.error,
+        inventory.summary,
+        !inventory.items && !inventory.error && 'Loading…',
+        inventory.items && !inventory.items.length && 'No items found.',
+        inventory.items?.length > 0 &&
+            !items.length &&
+            'No containers match your filters.',
+    ]
+        .filter(Boolean)
+        .join(' ');
+    const status = $('[data-resource-message]', screen);
+    if (status.textContent !== message) status.textContent = message;
+    const signature = JSON.stringify([items, inventory.busy, inventory.error]);
+    if (inventory.signature === signature) return;
+    inventory.signature = signature;
+    const focused = document.activeElement;
+    const focusedAction = resourceActions.get(focused);
+    let nextFocus;
+    const rows = items.map((item) => {
+        const row = $(
+            '[data-resource-template]',
+        ).content.firstElementChild.cloneNode(true);
+        $('[data-resource-name]', row).textContent = item.name;
+        $('[data-resource-detail]', row).textContent = item.detail;
+        const indicator = $('[data-resource-status]', row);
+        indicator.textContent = inventory.error
+            ? `${item.status} (last known)`
+            : item.status;
+        indicator.dataset.tone = inventory.error ? 'warning' : item.tone;
+        const actions = $('[data-resource-actions]', row);
+        actions.append(
+            ...item.actions.map((operation) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'secondary';
+                button.textContent = operation.label;
+                button.setAttribute(
+                    'aria-label',
+                    `${operation.label} ${item.name}`,
+                );
+                button.disabled = Boolean(inventory.busy || inventory.error);
+                resourceActions.set(button, { view, item, operation });
+                if (
+                    focusedAction?.item.id === item.id &&
+                    focusedAction.operation.action === operation.action
+                )
+                    nextFocus = button;
+                return button;
+            }),
+        );
+        return row;
     });
-    if (actionName.startsWith('docker.') && args.target) {
-        args.container = args.target;
-        delete args.target;
+    list.replaceChildren(...rows);
+    nextFocus?.focus({ preventScroll: true });
+};
+const loadInventory = async (view) => {
+    if (!connected()) return;
+    const socket = state.socket;
+    let inventory = state.resources.get(view);
+    if (!inventory) {
+        inventory = {};
+        state.resources.set(view, inventory);
     }
-    if (actionName.startsWith('vm.') && args.target) {
-        args.name = args.target;
-        delete args.target;
+    if (inventory.busy || inventory.pending) return;
+    const request = operate(selectedProfile(), { action: inventories[view] });
+    inventory.pending = request;
+    renderInventory(view);
+    try {
+        const result = await request;
+        if (state.socket !== socket || inventory.busy) return;
+        inventory.items = result.items;
+        inventory.summary = result.summary;
+        inventory.error = null;
+    } catch (error) {
+        if (state.socket !== socket || inventory.busy) return;
+        inventory.error = `Refresh failed: ${error.message ?? String(error)}`;
+    } finally {
+        inventory.pending = null;
+        if (state.socket === socket) renderInventory(view);
     }
-    if (actionName.startsWith('files.')) {
-        args.path = $('[data-file-path]').value;
-        if (actionName === 'files.write') {
-            if (!state.hash || state.fileHost !== host)
-                return toast('Open the file before saving it.');
-            args.path = state.filePath;
-            args.content = editor.getValue();
-            args.expectedHash = state.hash;
+};
+const refreshInventories = () => {
+    Object.keys(inventories).forEach((view) => loadInventory(view));
+};
+const runResourceAction = async (view, operation, item) => {
+    if (!connected()) return;
+    const socket = state.socket;
+    const profile = selectedProfile();
+    const inventory = state.resources.get(view);
+    if (!inventory || inventory.busy || (item && inventory.error)) return;
+    if (operation.confirm && !confirm(operation.confirm)) return;
+    inventory.busy = true;
+    renderInventory(view);
+    try {
+        const data = await operate(profile, {
+            action: operation.action,
+            ...operation.args,
+        });
+        if (state.socket !== socket) return;
+        const output = $('[data-output]', $(`[data-screen="${view}"]`));
+        if (item && output && /\.(logs|status)$/.test(operation.action)) {
+            output.textContent = `${item.name} · ${operation.label}\n${data.output || 'No output.'}`;
+            output.hidden = false;
+        } else {
+            toast(`${operation.label} completed.`);
+        }
+    } catch (error) {
+        if (state.socket === socket) toast(error.message ?? String(error));
+    } finally {
+        await inventory.pending?.catch(() => {});
+        inventory.busy = false;
+        if (state.socket === socket) {
+            renderInventory(view);
+            loadInventory(view);
         }
     }
-    const fileVersion = ['files.read', 'files.write'].includes(actionName)
-        ? ++state.fileVersion
-        : null;
+};
+const browseDirectory = async (path) => {
+    if (!connected()) return;
+    const socket = state.socket;
+    const request = operate(selectedProfile(), { action: 'files.list', path });
+    state.directoryRequest = request;
+    try {
+        const data = await request;
+        if (state.socket !== socket || state.directoryRequest !== request)
+            return;
+        state.directoryLoaded = true;
+        showEntries(data);
+        $('[data-file-path]').value = data.path;
+    } catch (error) {
+        if (state.socket === socket && state.directoryRequest === request) {
+            $('[data-file-path]').value = state.directory;
+            toast(error.message ?? String(error));
+        }
+    } finally {
+        if (state.directoryRequest === request) state.directoryRequest = null;
+    }
+};
+const editFile = async (action, path, button) => {
+    if (!connected() || state.fileRequest) return false;
+    const socket = state.socket;
+    const saving = action === 'files.write';
+    const args = { action, path };
+    if (saving) {
+        if (!state.hash || state.fileHost !== state.active) return false;
+        args.content = editor.getValue();
+        args.expectedHash = state.hash;
+    } else if (!canCloseFile()) return false;
+    const request = operate(selectedProfile(), args);
+    state.fileRequest = request;
     button.disabled = true;
     try {
-        const profile = state.profiles.find((profile) => profile.id === host);
-        const data = await operate(profile, { action: actionName, ...args });
-        if (
-            state.active !== host ||
-            (fileVersion !== null && fileVersion !== state.fileVersion)
-        )
-            return;
-        if (actionName === 'files.list') {
-            showEntries(data);
-            $('[data-file-path]').value = data.path;
-            return;
-        }
-        if (actionName === 'files.read') {
+        const data = await request;
+        if (state.socket !== socket) return false;
+        state.hash = data.hash;
+        if (saving) {
+            state.savedContent = args.content;
+            toast('File saved.');
+        } else {
             editor.setOption('mode', editorMode(data.path));
             editor.setOption(
                 'lineSeparator',
@@ -333,28 +544,62 @@ const action = async (button) => {
             );
             editor.setValue(data.content);
             editor.clearHistory();
-            state.hash = data.hash;
             state.filePath = data.path;
-            state.fileHost = host;
+            state.fileHost = state.active;
             state.savedContent = editor.getValue();
-            $('[data-file-path]').value = data.path;
+            $('[data-file-name]').textContent = data.path;
+            $('[data-file-editor]').hidden = false;
+            if (state.view === 'files') {
+                editor.refresh();
+                editor.focus();
+            }
         }
-        if (actionName === 'files.write') {
-            state.hash = data.hash;
-            state.savedContent = args.content;
-            toast('File saved.');
-        }
-        const output = $('[data-output]', screen);
-        if (output)
-            output.textContent =
-                data.output ??
-                (data.entries
-                    ? JSON.stringify(data.entries, null, 2)
-                    : actionName === 'files.read'
-                      ? `Opened ${data.path}`
-                      : `Saved ${data.path}`);
+        return true;
     } catch (error) {
-        toast(error.message ?? String(error));
+        if (state.socket === socket) toast(error.message ?? String(error));
+        return false;
+    } finally {
+        if (state.fileRequest === request) state.fileRequest = null;
+        button.disabled = false;
+    }
+};
+const action = async (button) => {
+    if (!connected()) return;
+    const socket = state.socket;
+    const screen = button.closest('[data-screen]');
+    const actionName = button.dataset.operation;
+    if (actionName === 'files.list') {
+        await browseDirectory($('[data-file-path]').value);
+        return;
+    }
+    if (actionName === 'files.write') {
+        await editFile(actionName, state.filePath, button);
+        return;
+    }
+    const args = {};
+    $$('[data-arg]', screen).forEach((input) => {
+        if (input.value)
+            args[input.dataset.arg] =
+                input.type === 'number' ? Number(input.value) : input.value;
+    });
+    if (actionName === 'firewall.allow') {
+        await runResourceAction('firewall', {
+            label: 'Allow rule',
+            action: actionName,
+            args,
+        });
+        return;
+    }
+    button.disabled = true;
+    try {
+        const data = await operate(selectedProfile(), {
+            action: actionName,
+            ...args,
+        });
+        if (state.socket === socket)
+            $('[data-output]', screen).textContent = data.output;
+    } catch (error) {
+        if (state.socket === socket) toast(error.message ?? String(error));
     } finally {
         button.disabled = false;
     }
@@ -369,6 +614,12 @@ const syncAuthFields = (form) => {
 document.addEventListener('change', (event) => {
     const form = event.target.closest('[data-profile-form]');
     if (form && event.target === form.elements.auth) syncAuthFields(form);
+    if (event.target.matches('[data-container-filter]'))
+        renderInventory('docker');
+});
+document.addEventListener('input', (event) => {
+    if (event.target.matches('[data-container-search]'))
+        renderInventory('docker');
 });
 document.addEventListener('click', async (event) => {
     const button = event.target.closest('button');
@@ -394,22 +645,28 @@ document.addEventListener('click', async (event) => {
         refresh()
             .then(() => toast('Vault refreshed.'))
             .catch((error) => toast(error.message));
-    if (button.matches('[data-terminal-connect]')) connect();
+    if (button.matches('[data-disconnect]') && canCloseFile()) clearHost();
+    if (button.matches('[data-resource-refresh]'))
+        loadInventory(button.closest('[data-screen]').dataset.screen);
+    const resource = resourceActions.get(button);
+    if (resource)
+        runResourceAction(resource.view, resource.operation, resource.item);
     if (button.matches('[data-operation]')) action(button);
     if (button.matches('[data-file-parent]')) {
         const parent = state.directory.replace(/\/[^/]+\/?$/, '') || '/';
-        $('[data-file-path]').value = parent;
-        action($('[data-operation="files.list"]'));
+        browseDirectory(parent);
     }
     if (button.matches('[data-file-entry]')) {
         const path = `${state.directory.replace(/\/$/, '')}/${button.dataset.fileEntry}`;
-        $('[data-file-path]').value = path;
-        action(
-            $(
-                `[data-operation="files.${button.dataset.fileType === 'directory' ? 'list' : 'read'}"]`,
-            ),
-        );
+        if (button.dataset.fileType === 'directory') browseDirectory(path);
+        else editFile('files.read', path, button);
     }
+    if (
+        button.matches('[data-file-close]') &&
+        !state.fileRequest &&
+        canCloseFile()
+    )
+        closeFile();
 
     if (button.matches('[data-sync-settings]')) {
         $('[data-login-error]').textContent = '';
@@ -427,17 +684,13 @@ document.addEventListener('click', async (event) => {
     if (!card) return;
     const profile = state.profiles.find((item) => item.id === card.dataset.id);
     if (button.matches('.server-select')) {
+        if (!native) return needNative();
         if (state.active !== profile.id) {
-            if (
-                state.filePath &&
-                editor.getValue() !== state.savedContent &&
-                !confirm('Discard unsaved changes?')
-            )
-                return;
+            if (!canCloseFile()) return;
             clearHost();
         }
         state.active = profile.id;
-        render();
+        connect();
     }
     if (button.matches('.server-edit')) {
         const form = $('[data-profile-form]');
@@ -472,6 +725,28 @@ document.addEventListener('click', async (event) => {
 document.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.target;
+    if (form.matches('[data-file-create]')) {
+        const name = form.elements.name.value;
+        if (!state.directoryLoaded || state.directoryRequest)
+            return toast('Browse to a directory before creating a file.');
+        if (!name || name === '.' || name === '..' || /[/\r\n]/.test(name))
+            return toast('Enter a file name without slashes or line breaks.');
+        const directory = state.directory;
+        const socket = state.socket;
+        const path = `${directory.replace(/\/$/, '')}/${name}`;
+        if (
+            await editFile(
+                'files.create',
+                path,
+                $('button[type="submit"]', form),
+            )
+        ) {
+            if (state.socket !== socket) return;
+            form.reset();
+            if (state.directory === directory && !state.directoryRequest)
+                browseDirectory(directory);
+        }
+    }
     if (form.matches('[data-login]')) {
         const button = $('button[type="submit"]', form);
         button.disabled = true;
