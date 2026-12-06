@@ -514,6 +514,7 @@ name = "controlnow"
 version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
+ "rand_core",
  "russh",
  "russh-sftp",
  "serde",

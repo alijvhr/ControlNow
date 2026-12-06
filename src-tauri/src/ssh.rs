@@ -350,4 +350,91 @@ mod tests {
         assert!(!safe_path("/a//b"));
         assert_eq!(quote("/srv/a'b"), "'/srv/a'\\''b'");
     }
+    struct Fixture;
+
+    impl russh::server::Handler for Fixture {
+        type Error = russh::Error;
+
+        async fn auth_password(
+            &mut self,
+            username: &str,
+            password: &str,
+        ) -> std::result::Result<russh::server::Auth, Self::Error> {
+            assert_eq!((username, password), ("operator", "fixture-password"));
+            Ok(russh::server::Auth::Accept)
+        }
+
+        async fn channel_open_session(
+            &mut self,
+            _: Channel<russh::server::Msg>,
+            _: &mut russh::server::Session,
+        ) -> std::result::Result<bool, Self::Error> {
+            Ok(true)
+        }
+
+        async fn exec_request(
+            &mut self,
+            channel: russh::ChannelId,
+            command: &[u8],
+            session: &mut russh::server::Session,
+        ) -> std::result::Result<(), Self::Error> {
+            assert_eq!(command, b"docker ps");
+            session.channel_success(channel)?;
+            session.data(
+                channel,
+                russh::CryptoVec::from_slice(b"fixture container\n"),
+            )?;
+            session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            session.close(channel)
+        }
+    }
+
+    #[tokio::test]
+    async fn direct_ssh_without_sync_and_with_host_key_pinning() {
+        let key =
+            keys::PrivateKey::random(&mut rand_core::OsRng, keys::Algorithm::Ed25519).unwrap();
+        let fingerprint = key.fingerprint(keys::HashAlg::Sha256).to_string();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let config = Arc::new(russh::server::Config {
+            keys: vec![key],
+            ..Default::default()
+        });
+        let fixture = tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let config = config.clone();
+                tokio::spawn(async move {
+                    if let Ok(session) = russh::server::run_stream(config, stream, Fixture).await {
+                        session.await.ok();
+                    }
+                });
+            }
+        });
+        let mut profile = Profile {
+            id: Uuid::new_v4().to_string(),
+            host: "127.0.0.1".to_string(),
+            port,
+            username: "operator".to_string(),
+            fingerprint,
+            auth: "password".to_string(),
+            secret: "fixture-password".to_string(),
+            passphrase: None,
+            persistent: false,
+        };
+        let session = connect(&profile).await.unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            exec(&session, "docker ps".to_string()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.unwrap(), "fixture container");
+        profile.fingerprint = format!("SHA256:{}", "A".repeat(43));
+        assert!(connect(&profile).await.is_err());
+        fixture.abort();
+    }
 }
