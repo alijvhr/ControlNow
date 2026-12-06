@@ -233,6 +233,7 @@ const showView = (view) => {
             browseDirectory(state.directory);
         if (state.filePath) setTimeout(() => editor.refresh(), 0);
     }
+    if (inventories[view]) loadInventory(view);
 };
 const terminal = new Terminal({
     cursorBlink: true,
@@ -390,7 +391,12 @@ const renderInventory = (view) => {
         .join(' ');
     const status = $('[data-resource-message]', screen);
     if (status.textContent !== message) status.textContent = message;
-    const signature = JSON.stringify([items, inventory.busy, inventory.error]);
+    const signature = JSON.stringify([
+        items,
+        inventory.busy,
+        inventory.error,
+        inventory.updated,
+    ]);
     if (inventory.signature === signature) return;
     inventory.signature = signature;
     const focused = document.activeElement;
@@ -407,6 +413,9 @@ const renderInventory = (view) => {
             ? `${item.status} (last known)`
             : item.status;
         indicator.dataset.tone = inventory.error ? 'warning' : item.tone;
+        indicator.title = `${item.name}: ${item.status}${
+            inventory.error ? ' (refresh failed, last known)' : ''
+        } · updated ${inventory.updated?.toLocaleTimeString() ?? 'never'}`;
         const actions = $('[data-resource-actions]', row);
         actions.append(
             ...item.actions.map((operation) => {
@@ -451,6 +460,7 @@ const loadInventory = async (view) => {
         inventory.items = result.items;
         inventory.summary = result.summary;
         inventory.error = null;
+        inventory.updated = new Date();
     } catch (error) {
         if (state.socket !== socket || inventory.busy) return;
         inventory.error = `Refresh failed: ${error.message ?? String(error)}`;

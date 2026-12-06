@@ -878,6 +878,10 @@ dialog::backdrop {
     margin-top: 5px;
 }
 .resource-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: help;
     border-radius: 5px;
     padding: 5px 8px;
     font-size: 11px;
@@ -896,6 +900,16 @@ dialog::backdrop {
 .resource-status[data-tone='warning'] {
     color: var(--danger);
     background: var(--white);
+}
+.resource-status::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.resource-status[data-tone='positive']::before {
+    background: #2f9e44;
 }
 .resource-actions .secondary {
     padding: 8px 10px;
