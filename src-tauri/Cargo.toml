@@ -13,7 +13,7 @@ required-features = ["app"]
 
 [features]
 default = ["app"]
-app = ["dep:tauri", "dep:base64", "dep:tauri-plugin-process", "dep:tauri-plugin-updater"]
+app = ["dep:tauri", "dep:base64", "dep:serde_json", "dep:tauri-plugin-process", "dep:tauri-plugin-updater"]
 
 [build-dependencies]
 tauri-build = { version = "2" }
@@ -24,6 +24,8 @@ base64 = { version = "0.22", optional = true }
 russh = { version = "0.54", default-features = false, features = ["ring", "rsa"] }
 russh-sftp = "2.1"
 serde = { version = "1", features = ["derive"] }
+# Tauri's context macro uses this to embed plugin configuration.
+serde_json = { version = "1", optional = true }
 sha2 = "0.10"
 tokio = { version = "1", features = ["io-util", "macros", "sync", "time"] }
 uuid = { version = "1", features = ["v4"] }
