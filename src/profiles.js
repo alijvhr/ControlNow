@@ -183,9 +183,11 @@ export function initialize() {
 export function changeProfile(id, profile) {
     return queued(async () => {
         settings = await read();
+        const current = settings.profiles.find((item) => item.id === id);
+        if (typeof profile === 'function') profile = profile(current);
         if (
             profile &&
-            !settings.profiles.some((item) => item.id === id) &&
+            !current &&
             settings.profiles.length >= 100
         ) {
             throw new Error('A vault supports up to 100 profiles.');

@@ -26,6 +26,11 @@ enum Event {
 }
 
 #[tauri::command]
+async fn ssh_host_fingerprint(host: String, port: u16) -> Result<String, String> {
+    ssh::host_fingerprint(&host, port).await
+}
+
+#[tauri::command]
 async fn ssh_exec(profile: Profile, command: String, seconds: u64) -> Result<String, String> {
     let session = ssh::connect(&profile).await?;
     tokio::time::timeout(
@@ -147,6 +152,7 @@ pub fn run() {
     builder
         .manage(Terminals::default())
         .invoke_handler(tauri::generate_handler![
+            ssh_host_fingerprint,
             ssh_exec,
             ssh_files,
             ssh_start,

@@ -27,7 +27,7 @@ serde = { version = "1", features = ["derive"] }
 # Tauri's context macro uses this to embed plugin configuration.
 serde_json = { version = "1", optional = true }
 sha2 = "0.10"
-tokio = { version = "1", features = ["io-util", "macros", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "sync", "time"] }
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]

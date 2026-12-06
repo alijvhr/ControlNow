@@ -1,12 +1,14 @@
 #![cfg_attr(not(feature = "app"), allow(dead_code))]
 
+use russh::keys::agent::client::AgentClient;
 use russh::{Channel, ChannelMsg, client, keys};
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::{FileAttributes, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::oneshot;
 use uuid::Uuid;
 
 const MAX_FILE: usize = 1024 * 1024;
@@ -19,15 +21,21 @@ pub struct Profile {
     host: String,
     port: u16,
     username: String,
+    #[serde(default)]
     fingerprint: String,
     auth: String,
+    #[serde(default)]
     secret: String,
     passphrase: Option<String>,
     #[serde(default)]
     pub persistent: bool,
 }
 
-pub struct Pin(String);
+pub struct Pin {
+    fingerprint: String,
+    observed: Option<oneshot::Sender<String>>,
+}
+
 impl client::Handler for Pin {
     type Error = russh::Error;
 
@@ -35,7 +43,12 @@ impl client::Handler for Pin {
         &mut self,
         key: &keys::PublicKey,
     ) -> std::result::Result<bool, Self::Error> {
-        Ok(key.fingerprint(keys::HashAlg::Sha256).to_string() == self.0)
+        let fingerprint = key.fingerprint(keys::HashAlg::Sha256).to_string();
+        if let Some(observed) = self.observed.take() {
+            let _ = observed.send(fingerprint);
+            return Ok(false);
+        }
+        Ok(fingerprint == self.fingerprint)
     }
 }
 
@@ -43,29 +56,70 @@ pub fn error(value: impl std::fmt::Display) -> String {
     value.to_string()
 }
 
+fn config() -> Arc<client::Config> {
+    Arc::new(client::Config {
+        keepalive_interval: Some(Duration::from_secs(20)),
+        keepalive_max: 3,
+        ..Default::default()
+    })
+}
+
+pub async fn host_fingerprint(host: &str, port: u16) -> Result<String> {
+    if host.is_empty() || port == 0 {
+        return Err("Check the host and SSH port.".into());
+    }
+    let (observed, mut fingerprint) = oneshot::channel();
+    let connection = tokio::time::timeout(
+        Duration::from_secs(12),
+        client::connect(
+            config(),
+            (host, port),
+            Pin {
+                fingerprint: String::new(),
+                observed: Some(observed),
+            },
+        ),
+    )
+    .await
+    .map_err(|_| "SSH connection timed out.".to_string())?;
+    fingerprint.try_recv().map_err(|_| match connection {
+        Err(err) => format!("Could not read the SSH host key. ({err})"),
+        Ok(_) => "The SSH server did not provide a host key.".into(),
+    })
+}
+
 pub async fn connect(profile: &Profile) -> Result<client::Handle<Pin>> {
-    if profile.host.is_empty()
-        || profile.username.is_empty()
-        || profile.port == 0
-        || !profile.fingerprint.starts_with("SHA256:")
-    {
-        return Err("Check the host, username, port, and SHA256 fingerprint.".into());
+    if profile.host.is_empty() || profile.username.is_empty() || profile.port == 0 {
+        return Err("Check the host, username, and SSH port.".into());
+    }
+    if !profile.fingerprint.starts_with("SHA256:") {
+        return Err("Approve the SSH host fingerprint before connecting.".into());
     }
     tokio::time::timeout(Duration::from_secs(12), async {
-        let config = client::Config {
-            keepalive_interval: Some(Duration::from_secs(20)),
-            keepalive_max: 3,
-            ..Default::default()
-        };
         let mut session = client::connect(
-            Arc::new(config),
+            config(),
             (profile.host.as_str(), profile.port),
-            Pin(profile.fingerprint.clone()),
+            Pin {
+                fingerprint: profile.fingerprint.clone(),
+                observed: None,
+            },
         )
         .await
-        .map_err(|err| {
-            format!("SSH connection failed. Check the target and host fingerprint. ({err})")
+        .map_err(|err| match err {
+            russh::Error::UnknownKey => {
+                "The SSH host key differs from the trusted fingerprint. Verify the new key before updating the server profile.".into()
+            }
+            _ => format!("SSH connection failed. ({err})"),
         })?;
+        if profile.auth == "key" && profile.secret.trim().is_empty() {
+            authenticate_local(
+                &mut session,
+                &profile.username,
+                std::env::home_dir().as_deref(),
+            )
+            .await?;
+            return Ok(session);
+        }
         let result = match profile.auth.as_str() {
             "password" => {
                 session
@@ -98,6 +152,67 @@ pub async fn connect(profile: &Profile) -> Result<client::Handle<Pin>> {
     })
     .await
     .map_err(|_| "SSH connection timed out.".to_string())?
+}
+
+async fn authenticate_local(
+    session: &mut client::Handle<Pin>,
+    username: &str,
+    home: Option<&Path>,
+) -> Result<()> {
+    let algorithm = session
+        .best_supported_rsa_hash()
+        .await
+        .map_err(error)?
+        .flatten();
+    #[cfg(unix)]
+    let agent = AgentClient::connect_env();
+    #[cfg(windows)]
+    let agent = AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent");
+    let mut usable_key = false;
+    if let Ok(Ok(mut agent)) = tokio::time::timeout(Duration::from_secs(1), agent).await {
+        if let Ok(Ok(identities)) =
+            tokio::time::timeout(Duration::from_secs(1), agent.request_identities()).await
+        {
+            for key in identities {
+                usable_key = true;
+                if session
+                    .authenticate_publickey_with(username, key, algorithm, &mut agent)
+                    .await
+                    .is_ok_and(|result| result.success())
+                {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    if let Some(home) = home {
+        let ssh = home.join(".ssh");
+        for name in ["id_ed25519", "id_ecdsa", "id_rsa", "id_dsa"] {
+            let Ok(data) = tokio::fs::read_to_string(ssh.join(name)).await else {
+                continue;
+            };
+            let Ok(private) = keys::decode_secret_key(&data, None) else {
+                continue;
+            };
+            usable_key = true;
+            if session
+                .authenticate_publickey(
+                    username,
+                    keys::PrivateKeyWithHashAlg::new(Arc::new(private), algorithm),
+                )
+                .await
+                .map_err(error)?
+                .success()
+            {
+                return Ok(());
+            }
+        }
+    }
+    Err(if usable_key {
+        "The SSH target rejected the local SSH keys."
+    } else {
+        "No usable local SSH key was found. Load a key into your SSH agent or add a private key to this profile."
+    }.into())
 }
 
 pub async fn exec(session: &client::Handle<Pin>, command: String) -> Result<String> {
@@ -373,7 +488,7 @@ mod tests {
         assert!(!safe_path("/a//b"));
         assert_eq!(quote("/srv/a'b"), "'/srv/a'\\''b'");
     }
-    struct Fixture;
+    struct Fixture(keys::PublicKey);
 
     impl russh::server::Handler for Fixture {
         type Error = russh::Error;
@@ -385,6 +500,19 @@ mod tests {
         ) -> std::result::Result<russh::server::Auth, Self::Error> {
             assert_eq!((username, password), ("operator", "fixture-password"));
             Ok(russh::server::Auth::Accept)
+        }
+
+        async fn auth_publickey(
+            &mut self,
+            username: &str,
+            key: &keys::PublicKey,
+        ) -> std::result::Result<russh::server::Auth, Self::Error> {
+            assert_eq!(username, "operator");
+            Ok(if key == &self.0 {
+                russh::server::Auth::Accept
+            } else {
+                russh::server::Auth::reject()
+            })
         }
 
         async fn channel_open_session(
@@ -417,21 +545,27 @@ mod tests {
     async fn direct_ssh_without_sync_and_with_host_key_pinning() {
         let key =
             keys::PrivateKey::random(&mut rand_core::OsRng, keys::Algorithm::Ed25519).unwrap();
+        let identity =
+            keys::PrivateKey::random(&mut rand_core::OsRng, keys::Algorithm::Ed25519).unwrap();
+        let authorized = identity.public_key().clone();
         let fingerprint = key.fingerprint(keys::HashAlg::Sha256).to_string();
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
             .unwrap();
         let port = listener.local_addr().unwrap().port();
-        let config = Arc::new(russh::server::Config {
+        let server_config = Arc::new(russh::server::Config {
             keys: vec![key],
             ..Default::default()
         });
         let fixture = tokio::spawn(async move {
             loop {
                 let (stream, _) = listener.accept().await.unwrap();
-                let config = config.clone();
+                let config = server_config.clone();
+                let authorized = authorized.clone();
                 tokio::spawn(async move {
-                    if let Ok(session) = russh::server::run_stream(config, stream, Fixture).await {
+                    if let Ok(session) =
+                        russh::server::run_stream(config, stream, Fixture(authorized)).await
+                    {
                         session.await.ok();
                     }
                 });
@@ -442,12 +576,16 @@ mod tests {
             host: "127.0.0.1".to_string(),
             port,
             username: "operator".to_string(),
-            fingerprint,
+            fingerprint: String::new(),
             auth: "password".to_string(),
             secret: "fixture-password".to_string(),
             passphrase: None,
             persistent: false,
         };
+        assert!(connect(&profile).await.is_err());
+        let observed = host_fingerprint(&profile.host, port).await.unwrap();
+        assert_eq!(observed, fingerprint);
+        profile.fingerprint = observed;
         let session = connect(&profile).await.unwrap();
         let result = tokio::time::timeout(
             Duration::from_secs(5),
@@ -456,8 +594,39 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(result.unwrap(), "fixture container");
+
+        let home = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::write(
+            home.join(".ssh/id_ed25519"),
+            identity
+                .to_openssh(keys::ssh_key::LineEnding::LF)
+                .unwrap()
+                .as_bytes(),
+        )
+        .unwrap();
+        let mut session = client::connect(
+            config(),
+            (profile.host.as_str(), port),
+            Pin {
+                fingerprint: profile.fingerprint.clone(),
+                observed: None,
+            },
+        )
+        .await
+        .unwrap();
+        let result = authenticate_local(&mut session, &profile.username, Some(&home)).await;
+        std::fs::remove_dir_all(home).unwrap();
+        result.unwrap();
+
         profile.fingerprint = format!("SHA256:{}", "A".repeat(43));
-        assert!(connect(&profile).await.is_err());
+        assert!(
+            connect(&profile)
+                .await
+                .err()
+                .unwrap()
+                .contains("differs from the trusted fingerprint")
+        );
         fixture.abort();
     }
 }

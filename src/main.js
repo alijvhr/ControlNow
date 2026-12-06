@@ -15,7 +15,12 @@ import 'codemirror/mode/xml/xml.js';
 import 'codemirror/mode/css/css.js';
 import 'codemirror/mode/sql/sql.js';
 
-import { native, operate, terminal as nativeTerminal } from './host.js';
+import {
+    hostFingerprint,
+    native,
+    operate,
+    terminal as nativeTerminal,
+} from './host.js';
 import { initializeUpdates } from './updates.js';
 import {
     changeProfile,
@@ -122,11 +127,13 @@ const applyProfiles = (profiles) => {
                 'host',
                 'port',
                 'username',
-                'fingerprint',
                 'auth',
                 'secret',
                 'passphrase',
-            ].some((key) => before[key] !== after[key]))
+            ].some((key) => before[key] !== after[key]) ||
+            (before.fingerprint !== after.fingerprint &&
+                (!after.fingerprint ||
+                    after.fingerprint !== state.socket?.approvedFingerprint)))
     ) {
         clearHost();
     }
@@ -248,8 +255,9 @@ terminal.open($('[data-terminal]'));
 terminal.writeln('Select a server and connect to start a shell.');
 const clearHost = (message = '') => {
     clearInterval(state.socket?.inventoryTimer);
-    state.socket?.close().catch(() => {});
+    state.socket?.close?.().catch(() => {});
     state.socket = null;
+    $('[data-host-trust]').close();
     state.connectionMessage = message;
     terminal.clear();
     terminal.reset();
@@ -294,47 +302,86 @@ window.addEventListener('resize', () => {
 
 const needNative = () =>
     toast('Install ControlNow to connect directly over SSH.');
+const confirmHostKey = (host, port, fingerprint) => {
+    const dialog = $('[data-host-trust]');
+    $('[data-trust-host]', dialog).textContent = `${host} (port ${port})`;
+    $('[data-trust-fingerprint]', dialog).textContent = fingerprint;
+    dialog.returnValue = '';
+    dialog.showModal();
+    return new Promise((resolve) => {
+        dialog.addEventListener(
+            'close',
+            () => resolve(dialog.returnValue === 'trust'),
+            { once: true },
+        );
+    });
+};
 const connect = async () => {
     if (!native) return needNative();
-    const profile = selectedProfile();
+    let profile = selectedProfile();
     if (!profile) return toast('Select a server first.');
     if (state.socket) return;
     terminal.clear();
     const label = $('[data-terminal-label]');
-    const socket = nativeTerminal(
-        profile,
-        terminal.cols,
-        terminal.rows,
-        (event) => {
-            if (state.socket !== socket) return;
-            if (event.kind === 'ready') {
-                socket.ready = true;
-                label.textContent = 'TERMINAL · CONNECTED';
-                state.connectionMessage = `Connected to ${profile.name}.`;
-                render();
-                refreshInventories();
-                socket.inventoryTimer = setInterval(refreshInventories, 60000);
-            } else if (event.kind === 'output') {
-                terminal.write(
-                    Uint8Array.from(atob(event.data), (byte) =>
-                        byte.charCodeAt(0),
-                    ),
-                );
-            } else if (event.kind === 'error') {
-                socket.error = event.message;
-                terminal.writeln('\r\n' + event.message);
-            } else if (event.kind === 'closed') {
-                clearHost(
-                    socket.error || `Connection to ${profile.name} closed.`,
-                );
-            }
-        },
-    );
+    const socket = {};
+    const receive = (event) => {
+        if (state.socket !== socket) return;
+        if (event.kind === 'ready') {
+            socket.ready = true;
+            label.textContent = 'TERMINAL · CONNECTED';
+            state.connectionMessage = `Connected to ${profile.name}.`;
+            render();
+            refreshInventories();
+            socket.inventoryTimer = setInterval(refreshInventories, 60000);
+        } else if (event.kind === 'output') {
+            terminal.write(
+                Uint8Array.from(atob(event.data), (byte) =>
+                    byte.charCodeAt(0),
+                ),
+            );
+        } else if (event.kind === 'error') {
+            socket.error = event.message;
+            terminal.writeln('\r\n' + event.message);
+        } else if (event.kind === 'closed') {
+            clearHost(
+                socket.error || `Connection to ${profile.name} closed.`,
+            );
+        }
+    };
     state.socket = socket;
     state.connectionMessage = `Connecting to ${profile.name}…`;
     label.textContent = 'TERMINAL · CONNECTING';
     render();
     try {
+        if (!profile.fingerprint) {
+            const { id, host, port } = profile;
+            const fingerprint = await hostFingerprint(host, port);
+            if (state.socket !== socket) return;
+            const trusted = await confirmHostKey(host, port, fingerprint);
+            if (state.socket !== socket) return;
+            if (!trusted) {
+                clearHost('SSH host key was not trusted.');
+                return;
+            }
+            socket.approvedFingerprint = fingerprint;
+            await changeProfile(id, (current) => {
+                if (
+                    !current ||
+                    current.host !== host ||
+                    current.port !== port ||
+                    (current.fingerprint && current.fingerprint !== fingerprint)
+                ) {
+                    throw new Error('The server profile changed. Reconnect to verify its host key.');
+                }
+                return { ...current, fingerprint };
+            });
+            if (state.socket !== socket) return;
+            profile = selectedProfile();
+        }
+        Object.assign(
+            socket,
+            nativeTerminal(profile, terminal.cols, terminal.rows, receive),
+        );
         await socket.start();
     } catch (error) {
         if (state.socket === socket) {
@@ -621,10 +668,18 @@ const syncAuthFields = (form) => {
     $$('[data-key-field]', form).forEach((field) => {
         field.hidden = !key;
     });
+    const saved = state.profiles.find(
+        (profile) => profile.id === form.elements.id.value,
+    );
+    $('[data-use-local-keys]', form).hidden = !(
+        key && saved?.auth === 'key' && saved.secret
+    );
+    form.elements.privateKey.disabled = form.elements.useLocalKeys.checked;
 };
 document.addEventListener('change', (event) => {
     const form = event.target.closest('[data-profile-form]');
-    if (form && event.target === form.elements.auth) syncAuthFields(form);
+    if (form && [form.elements.auth, form.elements.useLocalKeys].includes(event.target))
+        syncAuthFields(form);
     if (event.target.matches('[data-container-filter]'))
         renderInventory('docker');
 });
@@ -734,8 +789,9 @@ document.addEventListener('click', async (event) => {
     }
 });
 document.addEventListener('submit', async (event) => {
-    event.preventDefault();
     const form = event.target;
+    if (form.closest('[data-host-trust]')) return;
+    event.preventDefault();
     if (form.matches('[data-file-create]')) {
         const name = form.elements.name.value;
         if (!state.directoryLoaded || state.directoryRequest)
@@ -787,17 +843,20 @@ document.addEventListener('submit', async (event) => {
             persistent: form.elements.persistent.checked,
             id,
         };
-        const credential = fields.get(
-            payload.auth === 'key' ? 'privateKey' : 'secret',
-        );
+        const credential = payload.auth === 'key'
+            ? fields.get('privateKey')?.trim()
+            : fields.get('secret');
         const previous = state.profiles.find((profile) => profile.id === id);
-        const retargeted =
-            previous &&
-            ['host', 'port', 'username', 'fingerprint', 'auth'].some(
-                (key) => previous[key] !== payload[key],
-            );
-        payload.secret = credential || (!retargeted && previous?.secret);
-        if (payload.auth === 'key' && !fields.get('clearPassphrase')) {
+        const endpointChanged = previous &&
+            (previous.host !== payload.host || previous.port !== payload.port);
+        if (endpointChanged && previous.fingerprint === payload.fingerprint)
+            payload.fingerprint = '';
+        const sameLogin = previous && !endpointChanged &&
+            previous.username === payload.username && previous.auth === payload.auth;
+        payload.secret = payload.auth === 'key' && fields.has('useLocalKeys')
+            ? ''
+            : credential || (sameLogin && previous.secret) || '';
+        if (payload.auth === 'key' && payload.secret && !fields.has('clearPassphrase')) {
             payload.passphrase =
                 fields.get('passphrase') ||
                 (!credential && previous?.passphrase) ||
@@ -808,13 +867,13 @@ document.addEventListener('submit', async (event) => {
                 !payload.name ||
                 !payload.host ||
                 !payload.username ||
-                !/^SHA256:[A-Za-z0-9+/]{43}$/.test(payload.fingerprint)
+                (payload.fingerprint && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(payload.fingerprint))
             ) {
                 throw new Error(
-                    'Enter the server details and its OpenSSH SHA256 fingerprint.',
+                    'Check the server details and any OpenSSH SHA256 fingerprint you entered.',
                 );
             }
-            if (!payload.secret)
+            if (payload.auth === 'password' && !payload.secret)
                 throw new Error(
                     'Enter the SSH credential for this connection.',
                 );

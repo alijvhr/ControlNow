@@ -527,9 +527,9 @@ Select a server and list Nginx sites.</pre
                     </label>
                     <label class="wide">
                         Host key fingerprint
+                        <span class="muted">(optional; confirm on first connection)</span>
                         <input
                             name="fingerprint"
-                            required
                             placeholder="SHA256:..."
                         />
                     </label>
@@ -550,11 +550,16 @@ Select a server and list Nginx sites.</pre
                     </label>
                     <label class="wide" data-key-field hidden>
                         SSH private key
+                        <span class="muted">(optional; new profiles use local keys when blank)</span>
                         <textarea
                             name="privateKey"
                             rows="3"
                             autocomplete="off"
                         ></textarea>
+                    </label>
+                    <label class="check wide" data-use-local-keys hidden>
+                        <input name="useLocalKeys" type="checkbox" />
+                        Use local SSH keys instead of the saved key
                     </label>
                 </div>
                 <label class="check">
@@ -581,6 +586,18 @@ Select a server and list Nginx sites.</pre
                         Cancel
                     </button>
                     <button class="primary" type="submit">Save server</button>
+                </div>
+            </form>
+        </dialog>
+        <dialog data-host-trust aria-labelledby="host-trust-title">
+            <form method="dialog">
+                <h2 id="host-trust-title">Trust this SSH host key?</h2>
+                <p data-trust-host></p>
+                <p><code data-trust-fingerprint></code></p>
+                <p>Compare this fingerprint with one from your server administrator before trusting the key.</p>
+                <div class="dialog-actions">
+                    <button class="secondary" value="cancel" autofocus>Cancel</button>
+                    <button class="primary" value="trust">Trust and connect</button>
                 </div>
             </form>
         </dialog>

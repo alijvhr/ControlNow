@@ -623,6 +623,9 @@ dialog {
 dialog::backdrop {
     background: #101b18aa;
 }
+[data-host-trust] {
+    overflow-wrap: anywhere;
+}
 .dialog-header {
     display: flex;
     justify-content: space-between;

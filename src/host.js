@@ -3,6 +3,9 @@ import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 
 export const native = isTauri();
 
+export const hostFingerprint = (host, port) =>
+    invoke('ssh_host_fingerprint', { host, port });
+
 export const terminal = (profile, cols, rows, receive) => {
     const id = crypto.randomUUID();
     const events = new Channel(receive);
