@@ -1,0 +1,7 @@
+{
+    "identifier": "desktop-updates",
+    "description": "Check and install signed updates from the main ControlNow window.",
+    "windows": ["main"],
+    "platforms": ["linux", "windows"],
+    "permissions": ["core:app:allow-version", "updater:allow-check", "updater:allow-download-and-install", "process:allow-restart"]
+}

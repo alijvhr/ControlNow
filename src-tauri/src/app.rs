@@ -129,12 +129,30 @@ async fn ssh_close(id: String, terminals: State<'_, Terminals>) -> Result<(), St
     Ok(())
 }
 
+#[tauri::command]
+fn desktop_updates_available() -> bool {
+    cfg!(all(target_os = "windows", target_arch = "x86_64"))
+        || (cfg!(all(target_os = "linux", target_arch = "x86_64"))
+            && std::env::var_os("APPIMAGE").is_some())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+
+    builder
         .manage(Terminals::default())
         .invoke_handler(tauri::generate_handler![
-            ssh_exec, ssh_files, ssh_start, ssh_input, ssh_close
+            ssh_exec,
+            ssh_files,
+            ssh_start,
+            ssh_input,
+            ssh_close,
+            desktop_updates_available
         ])
         .run(tauri::generate_context!())
         .expect("Could not start ControlNow");

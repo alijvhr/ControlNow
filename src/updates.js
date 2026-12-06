@@ -1,0 +1,61 @@
+/* Contract: desktop users can check for and install signed ControlNow releases. */
+import { getVersion } from '@tauri-apps/api/app';
+import { invoke } from '@tauri-apps/api/core';
+import { relaunch } from '@tauri-apps/plugin-process';
+import { check } from '@tauri-apps/plugin-updater';
+
+export const initializeUpdates = async (canCloseFile) => {
+    const version = await invoke('desktop_updates_available')
+        .then((available) => available && getVersion())
+        .catch(() => null);
+    if (!version) return;
+
+    const dialog = document.querySelector('[data-update-dialog]');
+    const open = document.querySelector('[data-app-updates="open"]');
+    const close = dialog.querySelector('[data-app-updates="close"]');
+    const run = dialog.querySelector('[data-app-updates="run"]');
+    const status = dialog.querySelector('[data-update-status]');
+    let update = null;
+
+    dialog.querySelector('[data-update-version]').textContent = `Installed version ${version}`;
+    open.hidden = false;
+    dialog.addEventListener('cancel', (event) => {
+        if (run.disabled) event.preventDefault();
+    });
+
+    document.addEventListener('click', async (event) => {
+        const action = event.target.closest('button[data-app-updates]')?.dataset.appUpdates;
+        if (action === 'open') dialog.showModal();
+        if (action === 'close') dialog.close();
+        if (action !== 'run' || run.disabled || (update && !canCloseFile())) return;
+
+        run.disabled = close.disabled = true;
+        const installing = Boolean(update);
+        try {
+            if (update) {
+                status.textContent = `Downloading ControlNow ${update.version}…`;
+                await update.downloadAndInstall(({ event }) => {
+                    if (event === 'Finished') status.textContent = 'Installing update…';
+                }, { timeout: 120000 });
+                run.hidden = true;
+                status.textContent = 'Update installed. Restarting ControlNow…';
+                try {
+                    await relaunch();
+                } catch {
+                    status.textContent = 'Update installed. Close and reopen ControlNow to finish.';
+                }
+                return;
+            }
+            status.textContent = 'Checking for updates…';
+            update = await check({ timeout: 15000 });
+            status.textContent = update
+                ? `ControlNow ${update.version} is available. Installing it will close the app.`
+                : 'ControlNow is up to date.';
+        } catch (error) {
+            status.textContent = `${installing ? 'Could not install the update' : 'Could not check for updates'}: ${error.message || error}`;
+        } finally {
+            run.disabled = close.disabled = false;
+            run.textContent = update ? 'Install update' : 'Check for updates';
+        }
+    });
+};

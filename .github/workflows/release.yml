@@ -41,9 +41,15 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npm test
-      - run: npm run tauri -- build --ci --bundles ${{ matrix.builder }}
+      - name: Build and sign desktop update artifacts
+        shell: bash
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          printf '%s\n' '{"bundle":{"createUpdaterArtifacts":true}}' > tauri-updater.json
+          npm run tauri -- build --ci --bundles ${{ matrix.builder }} --config tauri-updater.json
       - name: Collect installer
         shell: bash
         run: |
@@ -54,7 +60,9 @@ jobs:
             package=$(find src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*-setup.exe' -print -quit)
           fi
           test -f "$package"
+          test -s "$package.sig"
           cp "$package" "release/${{ matrix.artifact }}"
+          cp "$package.sig" "release/${{ matrix.artifact }}.sig"
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.builder }}
@@ -142,10 +150,35 @@ jobs:
         with:
           path: release
           merge-multiple: true
+      - name: Verify desktop updater signatures
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y minisign
+          pubkey=$(jq -r '.plugins.updater.pubkey' src-tauri/tauri.conf.json | base64 -d | tail -n 1)
+          for package in release/ControlNow-linux-x86_64.AppImage release/ControlNow-windows-x64-setup.exe; do
+            minisign -Vm "$package" -P "$pubkey" -x <(base64 -d "$package.sig")
+          done
       - name: Publish verified artifacts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="v$(node -p 'require("./package.json").version')"
-          (cd release && sha256sum ControlNow-* > SHA256SUMS.txt)
+          base_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/$version"
+          (
+            cd release
+            jq -n --arg version "${version#v}" --arg base "$base_url" \
+              --rawfile linux ControlNow-linux-x86_64.AppImage.sig \
+              --rawfile windows ControlNow-windows-x64-setup.exe.sig '
+                def asset($name; $sig):
+                  {url: ($base + "/" + $name), signature: ($sig | rtrimstr("\n") | rtrimstr("\r"))};
+                {
+                  version: $version,
+                  platforms: {
+                    "linux-x86_64": asset("ControlNow-linux-x86_64.AppImage"; $linux),
+                    "windows-x86_64": asset("ControlNow-windows-x64-setup.exe"; $windows)
+                  }
+                }
+              ' > latest.json
+            sha256sum ControlNow-* latest.json > SHA256SUMS.txt
+          )
           gh release create "$version" release/* --target "$GITHUB_SHA" --title "ControlNow $version" --generate-notes

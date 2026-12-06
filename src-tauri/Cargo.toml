@@ -13,7 +13,7 @@ required-features = ["app"]
 
 [features]
 default = ["app"]
-app = ["dep:tauri", "dep:base64"]
+app = ["dep:tauri", "dep:base64", "dep:tauri-plugin-process", "dep:tauri-plugin-updater"]
 
 [build-dependencies]
 tauri-build = { version = "2" }
@@ -27,6 +27,10 @@ serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 tokio = { version = "1", features = ["io-util", "macros", "sync", "time"] }
 uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+tauri-plugin-process = { version = "2", optional = true }
+tauri-plugin-updater = { version = "2", optional = true }
 
 [dev-dependencies]
 rand_core = { version = "0.6", features = ["getrandom"] }

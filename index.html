@@ -64,6 +64,9 @@
                     <button class="logout" data-sync-settings>
                         Vault sync
                     </button>
+                    <button class="logout" data-app-updates="open" hidden>
+                        App updates
+                    </button>
                     <a
                         class="logout"
                         data-native-download
@@ -413,6 +416,21 @@ Select a server and list Nginx sites.</pre
                 </div>
             </main>
         </div>
+        <dialog data-update-dialog aria-labelledby="update-title">
+            <div class="dialog-header">
+                <div>
+                    <h2 id="update-title">App updates</h2>
+                    <p data-update-version></p>
+                </div>
+                <button class="icon-button" type="button" data-app-updates="close" aria-label="Close">
+                    ×
+                </button>
+            </div>
+            <p data-update-status role="status"></p>
+            <div class="dialog-actions">
+                <button class="primary" data-app-updates="run">Check for updates</button>
+            </div>
+        </dialog>
         <dialog data-sync-dialog aria-labelledby="vault-sync-title">
             <div class="dialog-header">
                 <div>

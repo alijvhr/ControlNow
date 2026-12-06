@@ -16,6 +16,7 @@ import 'codemirror/mode/css/css.js';
 import 'codemirror/mode/sql/sql.js';
 
 import { native, operate, terminal as nativeTerminal } from './host.js';
+import { initializeUpdates } from './updates.js';
 import {
     changeProfile,
     events,
@@ -837,6 +838,7 @@ $('[data-sync-dialog]').addEventListener('close', () => {
     $('[data-login] input[name="password"]').value = '';
 });
 $('[data-native-download]').hidden = native;
+if (native) initializeUpdates(canCloseFile);
 initialize()
     .then((server) => {
         $('[data-login] input[name="server"]').value = server;

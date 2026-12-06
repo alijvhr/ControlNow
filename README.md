@@ -8,6 +8,10 @@ ControlNow is a local-first SSH workspace. Add a host and connect from the insta
 
 For Linux, make the AppImage executable and run it. Linux desktop requirements include WebKitGTK 4.1. For Android, download the APK and install it through your device's package installer. Enable **Keep shell in tmux** on a profile to reattach to the same remote shell from another device.
 
+## App updates
+
+In the Windows x64 app or Linux x86-64 AppImage, open **App updates** in the sidebar and select **Check for updates**. When an update is available, select **Install update**. Save open files before installing. The Linux AppImage must be in a location you can write to. Users on 1.2.0 or earlier need to install an updater-enabled release from GitHub once. Android updates use the signed APK from Releases. For the PWA, deploy the updated ZIP to your host.
+
 ## Sync
 
 The device keeps profiles encrypted in the app's local storage. Open **Vault sync** to connect to your ControlNow Server and enter its vault password. Sync shares connection profiles and credentials across devices. Existing local edits queue for upload until the sync server is reachable. Turning sync off keeps the local vault and direct connections available.
@@ -26,3 +30,23 @@ npm run tauri -- build
 ```
 
 For Android, also run `npm run tauri -- android init` and `npm run tauri -- android build --apk --target aarch64`. An Android release APK needs a signature. The GitHub workflow uses the repo's Android signing secrets and verifies the resulting APK before publication. The workflow builds the release version from `package.json`; keep the Rust and Tauri config versions aligned when bumping it.
+
+## Release signing
+
+GitHub Actions uses `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to sign the release AppImage and NSIS installer for the in-app updater. Keep a secure backup of the matching key and password. Installed apps trust the public key in `src-tauri/tauri.conf.json`, so replacing that key requires users to install a new release manually. [Tauri updater signing](https://v2.tauri.app/plugin/updater/#signing-updates)
+
+Windows publisher signing uses Authenticode. Obtain a publicly trusted code-signing certificate or create an Azure Artifact Signing account with a **Public Trust** certificate profile and grant your CI identity the **Artifact Signing Certificate Profile Signer** role. Configure Windows Tauri `bundle.windows.signCommand` to sign each file Tauri passes as `%1`, including the app executable and NSIS installer, with a SHA-256 timestamp. Tauri then generates the updater signature over the final installer bytes. Verify the app executable and installer on Windows with `signtool verify /pa /v /tw <file>`. [Tauri Windows code signing](https://v2.tauri.app/distribute/sign/windows/) · [Microsoft signing integrations](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations)
+
+For Azure, install `artifact-signing-cli` with `cargo install artifact-signing-cli --locked` on the Windows runner before the Tauri build. Set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_CLIENT_SECRET` from GitHub Actions secrets in the build step. Add `src-tauri/tauri.windows.conf.json` with the command below and use your account's regional endpoint, account name and certificate profile. [Tauri Azure Artifact Signing setup](https://v2.tauri.app/distribute/sign/windows/#azure-artifact-signing)
+
+```json
+{
+    "bundle": {
+        "windows": {
+            "signCommand": "artifact-signing-cli -e https://wus2.codesigning.azure.net -a MyAccount -c MyProfile -d ControlNow %1"
+        }
+    }
+}
+```
+
+A valid publisher signature can help build SmartScreen reputation over successive releases. New downloads can still show a reputation warning. If Defender Antivirus reports a malware detection on a clean release, submit the affected file and detection name to Microsoft for review. [SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) · [Microsoft file submission](https://www.microsoft.com/en-us/wdsi/filesubmission)
