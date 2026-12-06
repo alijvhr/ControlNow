@@ -1,0 +1,141 @@
+use crate::ssh::{self, FileAction, FileResult, Profile};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use russh::ChannelMsg;
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, sync::Arc, time::Duration};
+use tauri::{State, ipc::Channel};
+use tokio::sync::{Mutex, mpsc};
+
+#[derive(Default)]
+struct Terminals(Arc<Mutex<HashMap<String, mpsc::Sender<Input>>>>);
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum Input {
+    Text { input: String },
+    Resize { cols: u32, rows: u32 },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum Event {
+    Ready,
+    Output { data: String },
+    Error { message: String },
+    Closed,
+}
+
+#[tauri::command]
+async fn ssh_exec(profile: Profile, command: String, seconds: u64) -> Result<String, String> {
+    let session = ssh::connect(&profile).await?;
+    tokio::time::timeout(
+        Duration::from_secs(seconds.clamp(1, 120)),
+        ssh::exec(&session, command),
+    )
+    .await
+    .map_err(|_| "The remote command timed out.".to_string())?
+}
+
+#[tauri::command]
+async fn ssh_files(profile: Profile, request: FileAction) -> Result<FileResult, String> {
+    tokio::time::timeout(Duration::from_secs(60), ssh::files(&profile, request))
+        .await
+        .map_err(|_| "The file operation timed out.".to_string())?
+}
+
+#[tauri::command]
+async fn ssh_start(
+    profile: Profile,
+    id: String,
+    cols: u32,
+    rows: u32,
+    events: Channel<Event>,
+    terminals: State<'_, Terminals>,
+) -> Result<(), String> {
+    let (tx, rx) = mpsc::channel(64);
+    let active = Arc::clone(&terminals.0);
+    {
+        let mut active = active.lock().await;
+        if active.len() >= 4 || active.contains_key(&id) {
+            return Err("Close an existing terminal before opening another.".into());
+        }
+        active.insert(id.clone(), tx);
+    }
+    tauri::async_runtime::spawn(async move {
+        if let Err(message) = terminal(profile, cols, rows, &events, rx).await {
+            events.send(Event::Error { message }).ok();
+        }
+        events.send(Event::Closed).ok();
+        active.lock().await.remove(&id);
+    });
+    Ok(())
+}
+
+async fn terminal(
+    profile: Profile,
+    cols: u32,
+    rows: u32,
+    events: &Channel<Event>,
+    mut input: mpsc::Receiver<Input>,
+) -> Result<(), String> {
+    let (_session, mut channel) = tokio::select! {
+        result = tokio::time::timeout(Duration::from_secs(20), ssh::terminal_channel(&profile, cols, rows)) =>
+            result.map_err(|_| "The terminal connection timed out.".to_string())??,
+        _ = input.recv() => return Ok(()),
+    };
+    events.send(Event::Ready).map_err(ssh::error)?;
+    loop {
+        tokio::select! {
+            next = input.recv() => match next {
+                Some(Input::Text { input }) if input.len() <= 1024 * 1024 =>
+                    channel.data(input.as_bytes()).await.map_err(ssh::error)?,
+                Some(Input::Resize { cols, rows }) =>
+                    channel.window_change(cols.clamp(1, 500), rows.clamp(1, 500), 0, 0).await.map_err(ssh::error)?,
+                Some(_) => return Err("Terminal input exceeded 1 MiB.".into()),
+                None => break,
+            },
+            message = channel.wait() => match message {
+                Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) =>
+                    events.send(Event::Output { data: STANDARD.encode(data) }).map_err(ssh::error)?,
+                Some(ChannelMsg::Failure) => return Err("The target rejected the terminal request.".into()),
+                None => break,
+                _ => {},
+            },
+        }
+    }
+    channel.close().await.ok();
+    Ok(())
+}
+
+#[tauri::command]
+async fn ssh_input(
+    id: String,
+    input: Input,
+    terminals: State<'_, Terminals>,
+) -> Result<(), String> {
+    let writer = terminals
+        .0
+        .lock()
+        .await
+        .get(&id)
+        .cloned()
+        .ok_or("The terminal is closed.")?;
+    writer.try_send(input).map_err(ssh::error)
+}
+
+#[tauri::command]
+async fn ssh_close(id: String, terminals: State<'_, Terminals>) -> Result<(), String> {
+    terminals.0.lock().await.remove(&id);
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(Terminals::default())
+        .invoke_handler(tauri::generate_handler![
+            ssh_exec, ssh_files, ssh_start, ssh_input, ssh_close
+        ])
+        .run(tauri::generate_context!())
+        .expect("Could not start ControlNow");
+}

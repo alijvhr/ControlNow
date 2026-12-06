@@ -1,0 +1,146 @@
+name: Build and release ControlNow
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: controlnow-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            builder: appimage
+            artifact: ControlNow-linux-x86_64.AppImage
+          - runner: windows-2025
+            builder: nsis
+            artifact: ControlNow-windows-x64-setup.exe
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev librsvg2-dev patchelf libfuse2t64
+      - run: rustup update stable --no-self-update
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm test
+      - run: npm run tauri -- build --ci --bundles ${{ matrix.builder }}
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+      - name: Collect installer
+        shell: bash
+        run: |
+          mkdir -p release
+          if [[ "${{ matrix.builder }}" == "appimage" ]]; then
+            package=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' -print -quit)
+          else
+            package=$(find src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*-setup.exe' -print -quit)
+          fi
+          test -f "$package"
+          cp "$package" "release/${{ matrix.artifact }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.builder }}
+          path: release/
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Prepare Android SDK and Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup target add aarch64-linux-android
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm run tauri -- android init --ci
+      - run: npm run tauri -- android build --ci --apk --target aarch64
+      - name: Sign and verify APK
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          keys=$(mktemp)
+          aligned=$(mktemp --suffix=.apk)
+          trap 'rm -f "$keys" "$aligned"' EXIT
+          test -n "$ANDROID_KEYSTORE"
+          printf '%s' "$ANDROID_KEYSTORE" | base64 -d > "$keys"
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -print -quit)
+          test -f "$apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p release
+          "$tools/zipalign" -f -P 16 4 "$apk" "$aligned"
+          "$tools/apksigner" sign --ks "$keys" --ks-type PKCS12 --ks-key-alias controlnow --ks-pass env:ANDROID_KEYSTORE_PASSWORD --out release/ControlNow-android-arm64.apk "$aligned"
+          "$tools/apksigner" verify release/ControlNow-android-arm64.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android
+          path: release/ControlNow-android-arm64.apk
+          if-no-files-found: error
+
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: cd dist && zip -qr ../ControlNow-pwa.zip .
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pwa
+          path: ControlNow-pwa.zip
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [desktop, android, web]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          path: release
+          merge-multiple: true
+      - name: Publish verified artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v$(node -p 'require("./package.json").version')"
+          (cd release && sha256sum ControlNow-* > SHA256SUMS.txt)
+          gh release create "$version" release/* --target "$GITHUB_SHA" --title "ControlNow $version" --generate-notes

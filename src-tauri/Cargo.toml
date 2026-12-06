@@ -1,0 +1,29 @@
+[package]
+name = "controlnow"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "controlnow"
+path = "src/main.rs"
+required-features = ["app"]
+
+[features]
+default = ["app"]
+app = ["dep:tauri", "dep:base64"]
+
+[build-dependencies]
+tauri-build = { version = "2" }
+
+[dependencies]
+tauri = { version = "2", optional = true, features = [] }
+base64 = { version = "0.22", optional = true }
+russh = { version = "0.54", default-features = false, features = ["ring", "rsa"] }
+russh-sftp = "2.1"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["io-util", "macros", "sync", "time"] }
+uuid = { version = "1", features = ["v4"] }

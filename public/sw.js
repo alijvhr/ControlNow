@@ -1,30 +1,43 @@
-const cacheName = 'controlnow-shell-v1';
-self.addEventListener('install', (event) =>
+const cacheName = 'controlnow-shell-v2';
+self.addEventListener('install', (event) => {
     event.waitUntil(
-        caches
-            .open(cacheName)
-            .then((cache) =>
-                cache.addAll(['/', '/icon.svg', '/manifest.webmanifest']),
-            ),
-    ),
-);
-self.addEventListener('activate', (event) =>
+        (async () => {
+            const cache = await caches.open(cacheName);
+            const response = await fetch('/', { cache: 'reload' });
+            if (!response.ok)
+                throw new Error('The application shell is unavailable.');
+            const html = await response.clone().text();
+            const assets = [
+                ...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g),
+            ].map((match) => match[1]);
+            await cache.addAll([
+                ...new Set(assets),
+                '/icon-192.png',
+                '/icon-512.png',
+                '/manifest.webmanifest',
+            ]);
+            await cache.put('/', response);
+            await self.skipWaiting();
+        })(),
+    );
+});
+self.addEventListener('activate', (event) => {
     event.waitUntil(
-        caches
-            .keys()
-            .then((keys) =>
-                Promise.all(
-                    keys
-                        .filter(
-                            (key) =>
-                                key.startsWith('controlnow-shell-') &&
-                                key !== cacheName,
-                        )
-                        .map((key) => caches.delete(key)),
-                ),
-            ),
-    ),
-);
+        (async () => {
+            const keys = await caches.keys();
+            await Promise.all(
+                keys
+                    .filter(
+                        (key) =>
+                            key.startsWith('controlnow-shell-') &&
+                            key !== cacheName,
+                    )
+                    .map((key) => caches.delete(key)),
+            );
+            await self.clients.claim();
+        })(),
+    );
+});
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
     if (
@@ -34,16 +47,9 @@ self.addEventListener('fetch', (event) => {
     )
         return;
     event.respondWith(
-        fetch(event.request)
-            .then((response) => {
-                if (response.ok)
-                    caches
-                        .open(cacheName)
-                        .then((cache) =>
-                            cache.put(event.request, response.clone()),
-                        );
-                return response;
-            })
-            .catch(() => caches.match(event.request)),
+        fetch(event.request).catch(async () => {
+            const cache = await caches.open(cacheName);
+            return (await cache.match(event.request)) ?? Response.error();
+        }),
     );
 });

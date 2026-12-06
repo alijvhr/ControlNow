@@ -10,7 +10,7 @@
         <title>ControlNow</title>
     </head>
     <body id="controlnow">
-        <div class="app" data-app hidden>
+        <div class="app" data-app>
             <aside class="sidebar">
                 <a class="brand" href="#">
                     <span class="brand-mark">
@@ -58,10 +58,19 @@
                     </button>
                 </nav>
                 <div class="sidebar-bottom">
-                    <button class="logout" data-logout>
-                        ↪
-                        <span>Sign out</span>
+                    <button class="logout" data-sync-settings>
+                        Vault sync
                     </button>
+                    <a
+                        class="logout"
+                        data-native-download
+                        href="https://github.com/alijvhr/ControlNow/releases/latest"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        hidden
+                    >
+                        Download app
+                    </a>
                 </div>
             </aside>
             <main class="main">
@@ -467,51 +476,51 @@ Select a server and check firewall status.</pre
                 </div>
             </main>
         </div>
-        <div class="auth" data-auth hidden>
-            <div class="auth-card">
-                <div class="brand auth-brand">
-                    <span class="brand-mark">
-                        C
-                        <span>.</span>
-                    </span>
-                    <span>
-                        ControlNow
-                        <small>SERVER CONTROL</small>
-                    </span>
+        <dialog data-sync-dialog aria-labelledby="vault-sync-title">
+            <div class="dialog-header">
+                <div>
+                    <h2 id="vault-sync-title">Vault sync</h2>
+                    <p>
+                        Sign in to share your saved SSH profiles across devices.
+                    </p>
                 </div>
-                <div class="eyebrow">
-                    <span></span>
-                    WELCOME BACK
-                </div>
-                <h1>
-                    Your infrastructure,
-                    <br />
-                    under control.
-                </h1>
-                <p>Sign in to access your server workspace.</p>
-                <form data-login>
-                    <label>
-                        Master password
-                        <input
-                            name="password"
-                            type="password"
-                            autocomplete="current-password"
-                            required
-                            autofocus
-                            placeholder="Enter your password"
-                        />
-                    </label>
-                    <p class="error" data-login-error role="alert"></p>
-                    <button class="primary" type="submit">
-                        Sign in
-                        <span>→</span>
-                    </button>
-                </form>
-                <div class="auth-foot">
-                    ◈ &nbsp; Secure access to your infrastructure
-                </div>
+                <button
+                    class="icon-button"
+                    type="button"
+                    data-sync-close
+                    aria-label="Close"
+                >
+                    ×
+                </button>
             </div>
-        </div>
+            <form data-login>
+                <label>
+                    Sync server
+                    <input
+                        name="server"
+                        type="url"
+                        required
+                        placeholder="https://sync.example.com"
+                    />
+                </label>
+                <label>
+                    Vault password
+                    <input
+                        name="password"
+                        type="password"
+                        autocomplete="current-password"
+                        required
+                    />
+                </label>
+                <p class="error" data-login-error role="alert"></p>
+                <div class="dialog-actions">
+                    <button class="secondary" type="button" data-logout hidden>
+                        Turn off sync
+                    </button>
+                    <button class="primary" type="submit">Sign in</button>
+                </div>
+            </form>
+        </dialog>
         <dialog data-profile-dialog>
             <form data-profile-form>
                 <div class="dialog-header">

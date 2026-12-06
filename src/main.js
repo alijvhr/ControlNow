@@ -1,4 +1,4 @@
-/* Contract: authenticated workspace backed by /api profiles, actions, events and terminal. */
+/* Contract: local profiles and direct native SSH with optional credential sync. */
 import './style.css';
 import '@xterm/xterm/css/xterm.css';
 import { Terminal } from '@xterm/xterm';
@@ -15,11 +15,20 @@ import 'codemirror/mode/xml/xml.js';
 import 'codemirror/mode/css/css.js';
 import 'codemirror/mode/sql/sql.js';
 
+import { native, operate, terminal as nativeTerminal } from './host.js';
+import {
+    changeProfile,
+    events,
+    initialize,
+    refresh,
+    signIn,
+    signOut,
+} from './profiles.js';
+
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = {
     profiles: [],
-    revision: 0,
     active: null,
     view: 'overview',
     socket: null,
@@ -29,7 +38,6 @@ const state = {
     directory: '/',
     fileVersion: 0,
     savedContent: '',
-    events: null,
 };
 const names = {
     overview: 'Overview',
@@ -39,17 +47,6 @@ const names = {
     vms: 'Virtual machines',
     nginx: 'Nginx',
     firewall: 'Firewall',
-};
-const api = async (url, options = {}) => {
-    const response = await fetch(url, {
-        ...options,
-        headers: { 'Content-Type': 'application/json', ...options.headers },
-    });
-    const data = await response.json().catch(() => ({}));
-    if (response.status === 401 && url !== '/api/login') lockWorkspace();
-    if (!response.ok)
-        throw new Error(data.error || `Request failed (${response.status})`);
-    return data;
 };
 const toast = (message) => {
     const el = $('[data-toast]');
@@ -83,8 +80,7 @@ const render = () => {
         list.append(card);
     });
 };
-const applyProfiles = ({ profiles, revision }) => {
-    if (revision < state.revision) return;
+const applyProfiles = (profiles) => {
     const before = state.profiles.find(
         (profile) => profile.id === state.active,
     );
@@ -92,18 +88,22 @@ const applyProfiles = ({ profiles, revision }) => {
     if (
         before &&
         (!after ||
-            ['host', 'port', 'username', 'fingerprint', 'auth'].some(
-                (key) => before[key] !== after[key],
-            ))
+            [
+                'host',
+                'port',
+                'username',
+                'fingerprint',
+                'auth',
+                'secret',
+                'passphrase',
+            ].some((key) => before[key] !== after[key]))
     ) {
         clearHost();
     }
     state.profiles = profiles;
-    state.revision = revision;
     state.active = after?.id ?? profiles[0]?.id ?? null;
     render();
 };
-const loadProfiles = async () => applyProfiles(await api('/api/profiles'));
 const editor = CodeMirror.fromTextArea($('[data-file-content]'), {
     lineNumbers: true,
     lineWrapping: false,
@@ -166,29 +166,6 @@ const showEntries = (data) => {
         list.append(button);
     });
 };
-const start = async () => {
-    await loadProfiles();
-    $('[data-app]').hidden = false;
-    $('[data-auth]').hidden = true;
-    state.events?.close();
-    state.events = new EventSource('/api/events');
-    state.events.onopen = () => {
-        $('[data-sync-status]').textContent = 'Synced';
-    };
-    state.events.onerror = async () => {
-        $('[data-sync-status]').textContent = 'Reconnecting';
-        const session = await api('/api/session').catch(() => null);
-        if (session && !session.authenticated) lockWorkspace();
-    };
-    state.events.onmessage = (event) => {
-        try {
-            if (JSON.parse(event.data).revision !== state.revision)
-                loadProfiles().catch((error) => toast(error.message));
-        } catch {
-            /* Ignore malformed events. */
-        }
-    };
-};
 const showView = (view) => {
     state.view = view;
     $$('[data-screen]').forEach((screen) => {
@@ -217,7 +194,7 @@ terminal.loadAddon(fit);
 terminal.open($('[data-terminal]'));
 terminal.writeln('Select a server and connect to start a shell.');
 const clearHost = () => {
-    state.socket?.close();
+    state.socket?.close().catch(() => {});
     state.socket = null;
     terminal.clear();
     terminal.reset();
@@ -227,72 +204,75 @@ const clearHost = () => {
         output.textContent = 'Select an action to load data for this server.';
     });
 };
-const lockWorkspace = () => {
-    if (state.events) state.events.close();
-    state.events = null;
-    clearHost();
-    state.profiles = [];
-    state.revision = 0;
-    state.active = null;
-    render();
-    showView('overview');
-    $('[data-app]').hidden = true;
-    $('[data-auth]').hidden = false;
-    $('[data-profile-dialog]').close();
-    $('[data-profile-form]').reset();
-    $('[data-login-error]').textContent = '';
-    $('[data-login] input').focus();
+const terminalInput = (input) => {
+    if (state.socket?.ready)
+        state.socket.send(input).catch((error) => toast(String(error)));
 };
 terminal.onData((input) => {
-    if (state.socket?.readyState === WebSocket.OPEN && state.socket.ready)
-        state.socket.send(JSON.stringify({ input }));
+    for (let offset = 0; offset < input.length; offset += 65536) {
+        terminalInput({
+            kind: 'text',
+            input: input.slice(offset, offset + 65536),
+        });
+    }
 });
-terminal.onResize(({ cols, rows }) => {
-    if (state.socket?.readyState === WebSocket.OPEN && state.socket.ready)
-        state.socket.send(JSON.stringify({ cols, rows }));
-});
+terminal.onResize(({ cols, rows }) =>
+    terminalInput({ kind: 'resize', cols, rows }),
+);
 window.addEventListener('resize', () => {
     if (state.view === 'terminal') fit.fit();
 });
-const connect = () => {
-    if (!state.active) return toast('Select a server first.');
-    state.socket?.close();
+
+const needNative = () =>
+    toast('Install ControlNow to connect directly over SSH.');
+const connect = async () => {
+    if (!native) return needNative();
+    const profile = state.profiles.find(
+        (profile) => profile.id === state.active,
+    );
+    if (!profile) return toast('Select a server first.');
+    state.socket?.close().catch(() => {});
     terminal.clear();
     fit.fit();
-    const socket = new WebSocket(
-        `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/hosts/${encodeURIComponent(state.active)}/terminal`,
+    const label = $('[data-terminal-label]');
+    const socket = nativeTerminal(
+        profile,
+        terminal.cols,
+        terminal.rows,
+        (event) => {
+            if (state.socket !== socket) return;
+            if (event.kind === 'ready') {
+                socket.ready = true;
+                label.textContent = 'TERMINAL · CONNECTED';
+                terminal.focus();
+            } else if (event.kind === 'output') {
+                terminal.write(
+                    Uint8Array.from(atob(event.data), (byte) =>
+                        byte.charCodeAt(0),
+                    ),
+                );
+            } else if (event.kind === 'error') {
+                terminal.writeln('\r\n' + event.message);
+            } else if (event.kind === 'closed') {
+                state.socket = null;
+                label.textContent = 'TERMINAL · DISCONNECTED';
+            }
+        },
     );
     state.socket = socket;
-    socket.onopen = () => {
-        $('[data-terminal-label]').textContent = 'TERMINAL · CONNECTING';
-    };
-    socket.onmessage = (event) => {
-        if (state.socket !== socket) return;
-        try {
-            const data = JSON.parse(event.data);
-            if (data.ready) {
-                socket.ready = true;
-                $('[data-terminal-label]').textContent = 'TERMINAL · CONNECTED';
-                socket.send(
-                    JSON.stringify({
-                        cols: terminal.cols,
-                        rows: terminal.rows,
-                    }),
-                );
-                terminal.focus();
-            }
-            if (data.output) terminal.write(data.output);
-            if (data.error) terminal.writeln(`\r\n${data.error}`);
-        } catch {
-            terminal.writeln('\r\nInvalid terminal response.');
+    label.textContent = 'TERMINAL · CONNECTING';
+    try {
+        await socket.start();
+    } catch (error) {
+        if (state.socket === socket) {
+            state.socket = null;
+            label.textContent = 'TERMINAL · DISCONNECTED';
+            toast(String(error));
         }
-    };
-    socket.onclose = () => {
-        if (state.socket === socket)
-            $('[data-terminal-label]').textContent = 'TERMINAL · DISCONNECTED';
-    };
+    }
 };
 const action = async (button) => {
+    if (!native) return needNative();
     if (!state.active) return toast('Select a server first.');
     const host = state.active;
     const screen = button.closest('[data-screen]');
@@ -333,13 +313,8 @@ const action = async (button) => {
         : null;
     button.disabled = true;
     try {
-        const data = await api(
-            `/api/hosts/${encodeURIComponent(host)}/action`,
-            {
-                method: 'POST',
-                body: JSON.stringify({ action: actionName, ...args }),
-            },
-        );
+        const profile = state.profiles.find((profile) => profile.id === host);
+        const data = await operate(profile, { action: actionName, ...args });
         if (
             state.active !== host ||
             (fileVersion !== null && fileVersion !== state.fileVersion)
@@ -379,7 +354,7 @@ const action = async (button) => {
                       ? `Opened ${data.path}`
                       : `Saved ${data.path}`);
     } catch (error) {
-        toast(error.message);
+        toast(error.message ?? String(error));
     } finally {
         button.disabled = false;
     }
@@ -410,15 +385,14 @@ document.addEventListener('click', async (event) => {
         form.reset();
         form.elements.id.value = '';
         syncAuthFields(form);
-        form.dataset.revision = state.revision;
         $('[data-dialog-title]').textContent = 'Add a server';
         $('[data-profile-error]').textContent = '';
         $('[data-profile-dialog]').showModal();
     }
     if (button.matches('[data-close]')) $('[data-profile-dialog]').close();
     if (button.matches('[data-refresh]'))
-        loadProfiles()
-            .then(() => toast('Servers refreshed.'))
+        refresh()
+            .then(() => toast('Vault refreshed.'))
             .catch((error) => toast(error.message));
     if (button.matches('[data-terminal-connect]')) connect();
     if (button.matches('[data-operation]')) action(button);
@@ -437,10 +411,14 @@ document.addEventListener('click', async (event) => {
         );
     }
 
+    if (button.matches('[data-sync-settings]')) {
+        $('[data-login-error]').textContent = '';
+        $('[data-sync-dialog]').showModal();
+    }
+    if (button.matches('[data-sync-close]')) $('[data-sync-dialog]').close();
     if (button.matches('[data-logout]')) {
         try {
-            await api('/api/logout', { method: 'POST' });
-            lockWorkspace();
+            await signOut();
         } catch (error) {
             toast(error.message);
         }
@@ -464,7 +442,6 @@ document.addEventListener('click', async (event) => {
     if (button.matches('.server-edit')) {
         const form = $('[data-profile-form]');
         form.reset();
-        form.dataset.revision = state.revision;
         Object.entries(profile).forEach(([key, value]) => {
             if (
                 form.elements[key] &&
@@ -486,15 +463,9 @@ document.addEventListener('click', async (event) => {
         confirm(`Delete ${profile.name} from your vault?`)
     ) {
         try {
-            applyProfiles(
-                await api(`/api/profiles/${encodeURIComponent(profile.id)}`, {
-                    method: 'DELETE',
-                    body: JSON.stringify({ revision: state.revision }),
-                }),
-            );
+            await changeProfile(profile.id, null);
         } catch (error) {
             toast(error.message);
-            loadProfiles().catch(() => {});
         }
     }
 });
@@ -502,49 +473,66 @@ document.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.target;
     if (form.matches('[data-login]')) {
+        const button = $('button[type="submit"]', form);
+        button.disabled = true;
         try {
-            await api('/api/login', {
-                method: 'POST',
-                body: JSON.stringify({
-                    password: form.elements.password.value,
-                }),
-            });
-            form.reset();
-            $('[data-login-error]').textContent = '';
-            await start();
+            await signIn(
+                form.elements.server.value,
+                form.elements.password.value,
+            );
+            $('[data-sync-dialog]').close();
         } catch (error) {
             $('[data-login-error]').textContent = error.message;
+        } finally {
+            form.elements.password.value = '';
+            button.disabled = false;
         }
     }
     if (form.matches('[data-profile-form]')) {
         const fields = new FormData(form);
         const id = fields.get('id') || crypto.randomUUID();
         const payload = {
-            name: fields.get('name'),
-            host: fields.get('host'),
+            name: fields.get('name').trim(),
+            host: fields.get('host').trim(),
             port: Number(fields.get('port')),
-            username: fields.get('username'),
-            fingerprint: fields.get('fingerprint'),
+            username: fields.get('username').trim(),
+            fingerprint: fields.get('fingerprint').trim(),
             auth: fields.get('auth'),
             persistent: form.elements.persistent.checked,
-            revision: Number(form.dataset.revision),
+            id,
         };
         const credential = fields.get(
             payload.auth === 'key' ? 'privateKey' : 'secret',
         );
-        if (credential) payload.secret = credential;
-        if (payload.auth === 'key') {
-            if (fields.get('clearPassphrase')) payload.passphrase = '';
-            else if (fields.get('passphrase'))
-                payload.passphrase = fields.get('passphrase');
+        const previous = state.profiles.find((profile) => profile.id === id);
+        const retargeted =
+            previous &&
+            ['host', 'port', 'username', 'fingerprint', 'auth'].some(
+                (key) => previous[key] !== payload[key],
+            );
+        payload.secret = credential || (!retargeted && previous?.secret);
+        if (payload.auth === 'key' && !fields.get('clearPassphrase')) {
+            payload.passphrase =
+                fields.get('passphrase') ||
+                (!credential && previous?.passphrase) ||
+                undefined;
         }
         try {
-            applyProfiles(
-                await api(`/api/profiles/${encodeURIComponent(id)}`, {
-                    method: 'PUT',
-                    body: JSON.stringify(payload),
-                }),
-            );
+            if (
+                !payload.name ||
+                !payload.host ||
+                !payload.username ||
+                !/^SHA256:[A-Za-z0-9+/]{43}$/.test(payload.fingerprint)
+            ) {
+                throw new Error(
+                    'Enter the server details and its OpenSSH SHA256 fingerprint.',
+                );
+            }
+            if (!payload.secret)
+                throw new Error(
+                    'Enter the SSH credential for this connection.',
+                );
+            await changeProfile(id, payload);
             $('[data-profile-dialog]').close();
             toast('Server saved.');
         } catch (error) {
@@ -555,14 +543,24 @@ document.addEventListener('submit', async (event) => {
 $('[data-profile-dialog]').addEventListener('close', () =>
     $('[data-profile-form]').reset(),
 );
-api('/api/session')
-    .then((session) => {
-        if (session.authenticated) return start();
-        lockWorkspace();
+events.addEventListener('change', ({ detail }) => {
+    applyProfiles(detail.profiles);
+    $('[data-sync-status]').textContent = detail.status;
+    $('[data-logout]').hidden = !detail.signedIn;
+});
+$('[data-sync-dialog]').addEventListener('close', () => {
+    $('[data-login] input[name="password"]').value = '';
+});
+$('[data-native-download]').hidden = native;
+initialize()
+    .then((server) => {
+        $('[data-login] input[name="server"]').value = server;
+        refresh().catch(() => {});
     })
-    .catch((error) => {
-        lockWorkspace();
-        $('[data-login-error]').textContent = error.message;
-    });
-if ('serviceWorker' in navigator)
+    .catch((error) =>
+        toast(error.message || 'Local vault storage is unavailable.'),
+    );
+setInterval(() => refresh().catch(() => {}), 5000);
+window.addEventListener('online', () => refresh().catch(() => {}));
+if (!native && 'serviceWorker' in navigator)
     navigator.serviceWorker.register('/sw.js').catch(() => {});
