@@ -6,11 +6,11 @@ export const native = isTauri();
 export const hostFingerprint = (host, port) =>
     invoke('ssh_host_fingerprint', { host, port });
 
-export const terminal = (profile, cols, rows, receive) => {
+export const terminal = (profile, cols, rows, receive, vmName = null) => {
     const id = crypto.randomUUID();
     const events = new Channel(receive);
     return {
-        start: () => invoke('ssh_start', { profile, id, cols, rows, events }),
+        start: () => invoke('ssh_start', { profile, id, cols, rows, events, vmName }),
         send: (input) => invoke('ssh_input', { id, input }),
         close: () => invoke('ssh_close', { id }),
     };
@@ -74,7 +74,7 @@ export async function operate(profile, body) {
     if (action === 'docker.list') {
         const { output } = await command(
             profile,
-            "docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}'",
+            "docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Label \"com.docker.compose.project.working_dir\"}}'",
         );
         return {
             items: output
@@ -87,6 +87,7 @@ export async function operate(profile, body) {
                         image,
                         status = 'unknown',
                         detail = '',
+                        composeDirectory = '',
                     ] = line.split('\t');
                     const args = { container: id };
                     const active = ['running', 'paused', 'restarting'].includes(
@@ -95,6 +96,7 @@ export async function operate(profile, body) {
                     return {
                         id,
                         name: container,
+                        composeDirectory,
                         detail: [image, id.slice(0, 12), detail].join(' · '),
                         status,
                         tone: lifecycle(`${status} ${detail}`),
@@ -234,8 +236,12 @@ export async function operate(profile, body) {
                 }),
         };
     }
-    if (/^vm\.(start|stop|restart)$/.test(action)) {
-        const verb = { start: 'start', stop: 'shutdown', restart: 'reboot' }[
+    if (action === 'vm.details') {
+        const domain = quote(name(body.name));
+        return command(profile, `export LC_ALL=C; virsh dominfo -- ${domain} && printf '\nUsage statistics:\n' && virsh domstats --domain ${domain} --cpu-total --balloon --vcpu --block --interface`, 30000);
+    }
+    if (/^vm\.(start|stop|restart|reset|destroy)$/.test(action)) {
+        const verb = { start: 'start', stop: 'shutdown', restart: 'reboot', reset: 'reset', destroy: 'destroy' }[
             action.split('.')[1]
         ];
         return command(

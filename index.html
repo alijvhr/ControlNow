@@ -2,7 +2,10 @@
 <html lang="en">
     <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+        />
         <meta name="theme-color" content="#111820" />
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
         <link rel="apple-touch-icon" href="/icon-192.png" />
@@ -30,7 +33,7 @@
                         aria-current="page"
                     >
                         <span>◫</span>
-                        Overview
+                        Servers
                     </button>
                     <button class="nav-item" data-view="terminal" hidden>
                         <span>⌘</span>
@@ -90,17 +93,24 @@
                         ☰
                     </button>
                     <div class="breadcrumb">
-                        WORKSPACE
-                        <span>/</span>
-                        <strong data-page-name>Overview</strong>
+                        <span class="breadcrumb-label" data-workspace-name>WORKSPACE</span>
+                        <strong data-page-name>Servers</strong>
                     </div>
                     <div class="top-actions">
+                        <button
+                            class="icon-button server-home"
+                            data-view="overview"
+                            aria-label="Back to servers"
+                            title="Back to servers"
+                            aria-current="page"
+                        >←</button>
                         <span class="connection">
                             <i></i>
                             <span data-sync-status role="status">
                                 Connecting
                             </span>
                         </span>
+                        <button class="icon-button" data-disconnect title="Disconnect SSH" aria-label="Disconnect SSH" hidden>⏻</button>
                         <button
                             class="icon-button"
                             data-refresh
@@ -114,7 +124,7 @@
                 <div class="content">
                     <div class="page-heading">
                         <div>
-                            <h1 data-title>Overview</h1>
+                            <h1 data-title>Servers</h1>
                         </div>
                         <button class="primary" data-add>
                             ＋
@@ -146,9 +156,6 @@
                         </div>
                         <div class="server-connection">
                             <p data-server-connection role="status"></p>
-                            <button class="secondary" data-disconnect hidden>
-                                Disconnect
-                            </button>
                         </div>
                         <div class="server-list" data-server-list></div>
                         <div class="empty" data-empty>
@@ -175,6 +182,20 @@
                                 </span>
                             </div>
                             <div data-terminal class="terminal"></div>
+                            <div data-vm-terminal class="terminal" hidden></div>
+                            <button class="secondary" data-terminal-shell hidden>← Return to SSH shell</button>
+                            <div class="terminal-keys" aria-label="Terminal keys">
+                                <button type="button" data-terminal-modifier="ctrl" aria-pressed="false">Ctrl</button>
+                                <button type="button" data-terminal-modifier="alt" aria-pressed="false">Alt</button>
+                                <button type="button" data-terminal-key="escape">Esc</button>
+                                <button type="button" data-terminal-key="tab">Tab</button>
+                                <button type="button" data-terminal-key="up" aria-label="Up arrow">↑</button>
+                                <button type="button" data-terminal-key="down" aria-label="Down arrow">↓</button>
+                                <button type="button" data-terminal-key="left" aria-label="Left arrow">←</button>
+                                <button type="button" data-terminal-key="right" aria-label="Right arrow">→</button>
+                                <button type="button" data-terminal-scroll="up" aria-label="Scroll up">⇞</button>
+                                <button type="button" data-terminal-scroll="down" aria-label="Scroll down">⇟</button>
+                            </div>
                         </div>
                     </section>
                     <section class="workspace" data-screen="docker" hidden>
@@ -183,6 +204,10 @@
                             <button class="secondary" data-resource-refresh>
                                 ↻ Refresh
                             </button>
+                        </div>
+                        <div data-compose-filter-bar hidden>
+                            <button class="secondary" data-compose-back>← Back to Docker Compose</button>
+                            <p data-compose-filter-label></p>
                         </div>
                         <div class="action-row">
                             <label>
@@ -224,26 +249,16 @@
                         <pre class="output" data-output="compose" hidden></pre>
                     </section>
                     <section class="workspace" data-screen="files" hidden>
-                        <div class="panel-header">
-                            <div>
-                                <h2>Files</h2>
-                                <p>Browse and edit files on your server.</p>
-                            </div>
+                        <div class="panel-header file-browser-header">
+                            <div><h2>Files</h2></div>
                         </div>
-                        <div class="action-row">
-                            <label>
-                                Directory
-                                <input data-file-path value="/" />
-                            </label>
-                            <button
-                                class="secondary"
-                                data-operation="files.list"
-                            >
-                                Browse
-                            </button>
-                            <button class="secondary" data-file-parent>
-                                ↑ Parent directory
-                            </button>
+                        <div class="file-path-bar">
+                            <button class="secondary" data-file-parent aria-label="Parent directory">↑</button>
+                            <button class="file-path-display" data-file-path-edit title="Edit path">/</button>
+                            <form data-file-path-form hidden>
+                                <input data-file-path value="/" aria-label="Directory path" />
+                                <button class="secondary" type="submit">Go</button>
+                            </form>
                         </div>
                         <div class="file-browser">
                             <form class="action-row" data-file-create>
@@ -263,30 +278,21 @@
                                 <p>Enter a path to browse files.</p>
                             </div>
                         </div>
-                        <div class="file-editor" data-file-editor hidden>
-                            <div class="panel-header">
-                                <strong data-file-name></strong>
-                                <div class="resource-actions">
-                                    <button class="secondary" data-file-close>
-                                        Close
-                                    </button>
-                                    <button
-                                        class="primary"
-                                        data-operation="files.write"
-                                    >
-                                        Save file
-                                    </button>
-                                </div>
-                            </div>
-                            <label class="editor-label">
-                                FILE EDITOR
-                                <textarea
-                                    data-file-content
-                                    spellcheck="false"
-                                ></textarea>
-                            </label>
-                        </div>
                     </section>
+                    <dialog class="file-editor" data-file-editor aria-labelledby="file-editor-name" hidden>
+                        <div class="panel-header">
+                            <strong id="file-editor-name" data-file-name></strong>
+                            <div class="resource-actions editor-actions">
+                                <button class="secondary" data-file-close>Close</button>
+                                <button class="secondary" data-file-undo>Undo</button>
+                                <button class="primary" data-operation="files.write">Save</button>
+                            </div>
+                        </div>
+                        <label class="editor-label">
+                            <span class="sr-only">File editor</span>
+                            <textarea data-file-content spellcheck="false"></textarea>
+                        </label>
+                    </dialog>
                     <section class="workspace" data-screen="vms" hidden>
                         <div class="panel-header">
                             <div>
@@ -297,12 +303,25 @@
                                 ↻ Refresh
                             </button>
                         </div>
-                        <p
-                            class="resource-message"
-                            data-resource-message
-                            role="status"
-                        ></p>
-                        <div class="resource-list" data-resource-list></div>
+                        <div data-vm-inventory>
+                            <p
+                                class="resource-message"
+                                data-resource-message
+                                role="status"
+                            ></p>
+                            <div class="resource-list" data-resource-list></div>
+                        </div>
+                        <div data-vm-details hidden>
+                            <button class="secondary" data-vm-back>← Back to virtual machines</button>
+                            <h3 data-vm-name></h3>
+                            <div class="action-row">
+                                <button class="secondary" data-vm-refresh>↻ Refresh statistics</button>
+                                <button class="secondary" data-vm-console>Terminal</button>
+                                <button class="secondary" data-vm-reset>Force reset</button>
+                                <button class="secondary" data-vm-destroy>Force shutdown</button>
+                            </div>
+                            <pre class="output" data-vm-statistics role="status"></pre>
+                        </div>
                     </section>
                     <section class="workspace" data-screen="nginx" hidden>
                         <div class="panel-header">
@@ -372,9 +391,12 @@
                                 Set up SSL
                             </button>
                         </div>
-                        <pre class="output" data-output="nginx">
-Select a server and list Nginx sites.</pre
-                        >
+                        <div class="nginx-tabs" role="tablist" aria-label="Nginx configuration">
+                            <button class="secondary" role="tab" aria-selected="true" data-nginx-tab="sites">Sites</button>
+                            <button class="secondary" role="tab" aria-selected="false" data-nginx-tab="templates">Templates</button>
+                        </div>
+                        <div class="file-list" data-nginx-list><p>Select a server to list configurations.</p></div>
+                        <pre class="output" data-output="nginx" hidden></pre>
                     </section>
                     <section class="workspace" data-screen="firewall" hidden>
                         <div class="panel-header">

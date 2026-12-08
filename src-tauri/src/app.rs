@@ -13,6 +13,7 @@ struct Terminals(Arc<Mutex<HashMap<String, mpsc::Sender<Input>>>>);
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Input {
     Text { input: String },
+    Binary { input: Vec<u8> },
     Resize { cols: u32, rows: u32 },
 }
 
@@ -54,6 +55,7 @@ async fn ssh_start(
     id: String,
     cols: u32,
     rows: u32,
+    vm_name: Option<String>,
     events: Channel<Event>,
     terminals: State<'_, Terminals>,
 ) -> Result<(), String> {
@@ -67,7 +69,7 @@ async fn ssh_start(
         active.insert(id.clone(), tx);
     }
     tauri::async_runtime::spawn(async move {
-        if let Err(message) = terminal(profile, cols, rows, &events, rx).await {
+        if let Err(message) = terminal(profile, cols, rows, vm_name, &events, rx).await {
             events.send(Event::Error { message }).ok();
         }
         events.send(Event::Closed).ok();
@@ -80,11 +82,12 @@ async fn terminal(
     profile: Profile,
     cols: u32,
     rows: u32,
+    vm_name: Option<String>,
     events: &Channel<Event>,
     mut input: mpsc::Receiver<Input>,
 ) -> Result<(), String> {
     let (_session, mut channel) = tokio::select! {
-        result = tokio::time::timeout(Duration::from_secs(20), ssh::terminal_channel(&profile, cols, rows)) =>
+        result = tokio::time::timeout(Duration::from_secs(20), ssh::terminal_channel(&profile, cols, rows, vm_name.as_deref())) =>
             result.map_err(|_| "The terminal connection timed out.".to_string())??,
         _ = input.recv() => return Ok(()),
     };
@@ -94,6 +97,8 @@ async fn terminal(
             next = input.recv() => match next {
                 Some(Input::Text { input }) if input.len() <= 1024 * 1024 =>
                     channel.data(input.as_bytes()).await.map_err(ssh::error)?,
+                Some(Input::Binary { input }) if input.len() <= 1024 * 1024 =>
+                    channel.data(input.as_slice()).await.map_err(ssh::error)?,
                 Some(Input::Resize { cols, rows }) =>
                     channel.window_change(cols.clamp(1, 500), rows.clamp(1, 500), 0, 0).await.map_err(ssh::error)?,
                 Some(_) => return Err("Terminal input exceeded 1 MiB.".into()),

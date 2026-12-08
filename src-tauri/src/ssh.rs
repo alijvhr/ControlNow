@@ -450,7 +450,19 @@ pub async fn terminal_channel(
     profile: &Profile,
     cols: u32,
     rows: u32,
+    vm_name: Option<&str>,
 ) -> Result<(client::Handle<Pin>, Channel<client::Msg>)> {
+    if let Some(name) = vm_name {
+        if name.is_empty()
+            || name.len() > 128
+            || !name.as_bytes()[0].is_ascii_alphanumeric()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
+        {
+            return Err("Invalid virtual machine name.".into());
+        }
+    }
     let session = connect(profile).await?;
     let channel = session.channel_open_session().await.map_err(error)?;
     channel
@@ -465,7 +477,12 @@ pub async fn terminal_channel(
         )
         .await
         .map_err(error)?;
-    if profile.persistent {
+    if let Some(name) = vm_name {
+        channel
+            .exec(true, format!("virsh console -- {}", quote(name)))
+            .await
+            .map_err(error)?;
+    } else if profile.persistent {
         let id = Uuid::parse_str(&profile.id).map_err(|_| "Invalid profile ID.")?;
         channel
             .exec(true, format!("tmux new-session -A -s controlnow-{id}"))
