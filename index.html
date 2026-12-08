@@ -161,6 +161,11 @@
                         <div class="empty" data-empty>
                             <div class="empty-icon">▣</div>
                             <h3>No saved servers</h3>
+                            <p>Add a server with its SSH address and login to start managing it.</p>
+                            <button class="primary" data-add>
+                                ＋
+                                <span>Add your first server</span>
+                            </button>
                         </div>
                     </section>
                     <section class="workspace" data-screen="terminal" hidden>
@@ -547,14 +552,6 @@
                         Username
                         <input name="username" required placeholder="root" />
                     </label>
-                    <label class="wide">
-                        Host key fingerprint
-                        <span class="muted">(optional; confirm on first connection)</span>
-                        <input
-                            name="fingerprint"
-                            placeholder="SHA256:..."
-                        />
-                    </label>
                     <label>
                         Authentication
                         <select name="auth">
@@ -579,29 +576,37 @@
                             autocomplete="off"
                         ></textarea>
                     </label>
+                    <label class="wide" data-key-field hidden>
+                        Key passphrase
+                        <span class="muted">(optional; blank keeps existing)</span>
+                        <input
+                            name="passphrase"
+                            type="password"
+                            autocomplete="new-password"
+                        />
+                    </label>
+                    <label class="check wide" data-key-field hidden>
+                        <input name="clearPassphrase" type="checkbox" />
+                        Clear saved key passphrase
+                    </label>
                     <label class="check wide" data-use-local-keys hidden>
                         <input name="useLocalKeys" type="checkbox" />
                         Use local SSH keys instead of the saved key
                     </label>
+                    <label class="wide">
+                        Host key fingerprint
+                        <span class="muted">(optional; confirm on first connection)</span>
+                        <input
+                            name="fingerprint"
+                            placeholder="SHA256:..."
+                        />
+                    </label>
+                    <label class="check wide">
+                        <input name="persistent" type="checkbox" />
+                        Keep shell in tmux
+                        <span class="muted">(remote tmux required)</span>
+                    </label>
                 </div>
-                <label class="check">
-                    <input name="persistent" type="checkbox" />
-                    Keep shell in tmux
-                    <span class="muted">(remote tmux required)</span>
-                </label>
-                <label data-key-field hidden>
-                    Key passphrase
-                    <span class="muted">(optional; blank keeps existing)</span>
-                    <input
-                        name="passphrase"
-                        type="password"
-                        autocomplete="new-password"
-                    />
-                </label>
-                <label class="check" data-key-field hidden>
-                    <input name="clearPassphrase" type="checkbox" />
-                    Clear saved key passphrase
-                </label>
                 <p class="error" data-profile-error role="alert"></p>
                 <div class="dialog-actions">
                     <button type="button" class="secondary" data-close>

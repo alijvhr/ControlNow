@@ -424,6 +424,7 @@ button:disabled {
     padding: 7px;
     flex: 1;
     min-width: 0;
+    min-width: 0;
 }
 .server-details {
     min-width: 0;
@@ -434,6 +435,7 @@ button:disabled {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .server-details strong {
     font-size: 13px;
@@ -658,6 +660,9 @@ dialog::backdrop {
 .wide {
     grid-column: 1/-1;
 }
+.form-grid .check {
+    margin: 0;
+}
 .muted {
     font-weight: 400;
     color: var(--muted);
@@ -777,11 +782,12 @@ dialog::backdrop {
     .page-heading > .primary {
         padding: 11px;
     }
-    .summary {
-        grid-template-columns: 1fr;
-    }
     .summary article {
         align-items: center;
+        padding: 12px;
+    }
+    .summary-icon {
+        display: none;
     }
     .summary strong {
         margin: 4px 0;
@@ -814,8 +820,12 @@ dialog::backdrop {
     .connection {
         display: none;
     }
-    .server-badge {
+    .server-card .server-icon {
         display: none;
+    }
+    .server-badge {
+        font-size: 8px;
+        padding: 0 4px;
     }
     .terminal {
         height: 360px;
