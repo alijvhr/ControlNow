@@ -1,5 +1,22 @@
 /* Contract: the native shell runs SSH against the selected host directly. */
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
+import {
+    CONTAINER_FORMAT,
+    IMAGE_FORMAT,
+    NETWORK_FORMAT,
+    VOLUME_FORMAT,
+    composeSummary,
+    parseContainers,
+    parseImages,
+    parseInspect,
+    parseListening,
+    parseMetrics,
+    parseNetworks,
+    parseProcesses,
+    parseServices,
+    parseStats,
+    parseVolumes,
+} from './host-parse.js';
 
 export const native = isTauri();
 
@@ -61,6 +78,25 @@ const lifecycle = (status) => {
     return 'neutral';
 };
 
+/* One POSIX sh script; every section is optional so missing tools never abort it. */
+const METRICS_SCRIPT = [
+    'export LC_ALL=C',
+    'echo @@stat; head -n 1 /proc/stat 2>/dev/null',
+    "echo @@cpuinfo; grep -E '^(processor|model name|Model|Hardware)' /proc/cpuinfo 2>/dev/null",
+    'echo @@nproc; nproc 2>/dev/null',
+    'echo @@meminfo; cat /proc/meminfo 2>/dev/null',
+    'echo @@df; df -P -B1 / 2>/dev/null | tail -n 1',
+    'echo @@net; cat /proc/net/dev 2>/dev/null',
+    'echo @@tcp; if command -v ss >/dev/null 2>&1; then ss -Htan 2>/dev/null | wc -l; else cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep -vc local_address; fi',
+    'echo @@udp; if command -v ss >/dev/null 2>&1; then ss -Huan 2>/dev/null | wc -l; else cat /proc/net/udp /proc/net/udp6 2>/dev/null | grep -vc local_address; fi',
+    'echo @@uptime; cat /proc/uptime 2>/dev/null',
+    'echo @@load; cat /proc/loadavg 2>/dev/null',
+    "echo @@os; grep -m1 '^PRETTY_NAME=' /etc/os-release 2>/dev/null",
+    'echo @@kernel; uname -r 2>/dev/null',
+    'echo @@addr; ip -o addr show scope global 2>/dev/null',
+    'true',
+].join('; ');
+
 export async function operate(profile, body) {
     if (!body || typeof body !== 'object' || typeof body.action !== 'string')
         throw fail('action is required');
@@ -74,55 +110,55 @@ export async function operate(profile, body) {
     if (action === 'docker.list') {
         const { output } = await command(
             profile,
-            "docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Label \"com.docker.compose.project.working_dir\"}}'",
+            `docker ps -a --no-trunc --format ${quote(CONTAINER_FORMAT)}`,
         );
         return {
-            items: output
-                .split('\n')
-                .filter((line) => /^[0-9a-f]{64}\t/.test(line))
-                .map((line) => {
-                    const [
-                        id,
-                        container,
-                        image,
-                        status = 'unknown',
-                        detail = '',
-                        composeDirectory = '',
-                    ] = line.split('\t');
-                    const args = { container: id };
-                    const active = ['running', 'paused', 'restarting'].includes(
-                        status,
-                    );
-                    return {
-                        id,
-                        name: container,
-                        composeDirectory,
-                        detail: [image, id.slice(0, 12), detail].join(' · '),
-                        status,
-                        tone: lifecycle(`${status} ${detail}`),
-                        actions: [
-                            rowAction(
-                                active ? 'Stop' : 'Start',
-                                `docker.${active ? 'stop' : 'start'}`,
-                                args,
-                            ),
-                            ...(status !== 'paused'
-                                ? [rowAction('Restart', 'docker.restart', args)]
-                                : []),
-                            rowAction('Logs', 'docker.logs', args),
-                        ],
-                    };
-                }),
+            items: parseContainers(output).map((c) => {
+                const args = { container: c.id };
+                const active = ['running', 'paused', 'restarting'].includes(
+                    c.state,
+                );
+                return {
+                    id: c.id,
+                    name: c.name,
+                    composeDirectory: c.composeDirectory,
+                    detail: [c.image, c.id.slice(0, 12), c.statusText].join(
+                        ' · ',
+                    ),
+                    status: c.state,
+                    tone: lifecycle(`${c.state} ${c.statusText}`),
+                    actions: [
+                        rowAction(
+                            active ? 'Stop' : 'Start',
+                            `docker.${active ? 'stop' : 'start'}`,
+                            args,
+                        ),
+                        ...(c.state !== 'paused'
+                            ? [rowAction('Restart', 'docker.restart', args)]
+                            : []),
+                        rowAction('Logs', 'docker.logs', args),
+                    ],
+                    project: c.project,
+                    service: c.service,
+                    image: c.image,
+                    shortId: c.id.slice(0, 12),
+                    state: c.state,
+                    statusText: c.statusText,
+                    created: c.created,
+                    command: c.command,
+                    ports: c.ports,
+                };
+            }),
         };
     }
-    if (/^docker\.(start|stop|restart|logs)$/.test(action)) {
+    if (/^docker\.(start|stop|restart|pause|unpause|remove|logs)$/.test(action)) {
         const verb = action.split('.')[1],
             container = quote(name(body.container, 'container'));
         return command(
             profile,
             verb === 'logs'
                 ? `docker logs --tail ${lines(body.lines)} -- ${container}`
-                : `docker ${verb} -- ${container}`,
+                : `docker ${verb === 'remove' ? 'rm -f' : verb} -- ${container}`,
             120000,
         );
     }
@@ -148,6 +184,7 @@ export async function operate(profile, body) {
                         : 'Not started';
                     const args = { service };
                     return {
+                        ...composeSummary(service, states),
                         id: service,
                         name: service,
                         detail: file,
@@ -351,5 +388,124 @@ export async function operate(profile, body) {
             `exec 9</etc/ufw; flock -x 9 && ufw ${action.endsWith('delete') ? '--force delete allow' : 'allow'} ${port}/${body.protocol}`,
         );
     }
+    if (action === 'host.metrics')
+        return parseMetrics(
+            (await command(profile, `sh -c ${quote(METRICS_SCRIPT)}`)).output,
+        );
+    if (action === 'host.processes')
+        return parseProcesses(
+            (
+                await command(
+                    profile,
+                    'ps -eo pid=,user=,pcpu=,pmem=,args= --sort=-pcpu 2>/dev/null || ps -eo pid=,user=,pcpu=,pmem=,args= 2>/dev/null || ps -o pid,user,pcpu,args 2>/dev/null || true',
+                )
+            ).output,
+        );
+    if (action === 'host.services')
+        return parseServices(
+            (
+                await command(
+                    profile,
+                    'systemctl list-units --type=service --all --no-legend --plain --no-pager 2>/dev/null || true',
+                )
+            ).output,
+        );
+    if (action === 'host.kill') {
+        const pid = Number(body.pid);
+        if (!Number.isSafeInteger(pid) || pid < 1) throw fail('Invalid pid');
+        return command(profile, `kill -TERM ${pid}`);
+    }
+    if (action === 'service.restart' || action === 'service.start') {
+        if (
+            typeof body.name !== 'string' ||
+            !/^[a-zA-Z0-9@._-]{1,128}$/.test(body.name)
+        )
+            throw fail('Invalid service name');
+        return command(
+            profile,
+            `systemctl ${action.split('.')[1]} -- ${quote(body.name)}`,
+            120000,
+        );
+    }
+    if (action === 'docker.stats')
+        return parseStats(
+            (
+                await command(
+                    profile,
+                    "docker stats --no-stream --no-trunc --format '{{json .}}'",
+                    60000,
+                )
+            ).output,
+        );
+    if (action === 'docker.inspect')
+        return parseInspect(
+            (
+                await command(
+                    profile,
+                    `docker inspect --type container -- ${quote(name(body.container, 'container'))}`,
+                )
+            ).output,
+        );
+    if (action === 'docker.images')
+        return parseImages(
+            (
+                await command(
+                    profile,
+                    `docker images --no-trunc --format ${quote(IMAGE_FORMAT)}; echo @@used; ids=$(docker ps -aq); [ -z "$ids" ] || docker inspect --type container --format '{{.Image}}' $ids`,
+                )
+            ).output,
+        );
+    if (action === 'docker.image.remove' || action === 'docker.image.pull') {
+        if (
+            typeof body.image !== 'string' ||
+            !/^[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,254}$/.test(body.image)
+        )
+            throw fail('Invalid image');
+        const pull = action.endsWith('pull');
+        return command(
+            profile,
+            `docker ${pull ? 'pull' : 'rmi'} -- ${quote(body.image)}`,
+            pull ? 600000 : 120000,
+        );
+    }
+    if (action === 'docker.image.prune')
+        return command(profile, 'docker image prune -f', 120000);
+    if (action === 'docker.volumes')
+        return parseVolumes(
+            (
+                await command(
+                    profile,
+                    `docker volume ls --format ${quote(VOLUME_FORMAT)}; echo @@used; docker ps -a --no-trunc --format '{{.Names}}\t{{.Mounts}}'`,
+                )
+            ).output,
+        );
+    if (action === 'docker.volume.remove')
+        return command(
+            profile,
+            `docker volume rm -- ${quote(name(body.name, 'volume'))}`,
+            120000,
+        );
+    if (action === 'docker.volume.prune')
+        return command(profile, 'docker volume prune -f', 120000);
+    if (action === 'docker.networks')
+        return parseNetworks(
+            (
+                await command(
+                    profile,
+                    `docker network inspect --format ${quote(NETWORK_FORMAT)} $(docker network ls -q)`,
+                )
+            ).output,
+        );
+    if (action === 'docker.network.remove') {
+        const network = name(body.name, 'network');
+        if (['bridge', 'host', 'none'].includes(network))
+            throw fail('Built-in networks cannot be removed');
+        return command(profile, `docker network rm -- ${quote(network)}`, 120000);
+    }
+    if (action === 'firewall.listening')
+        return parseListening(
+            (await command(profile, 'ss -tulpnH 2>/dev/null || ss -tulpn 2>/dev/null || true'))
+                .output,
+        );
     throw fail('Unknown operation');
 }
