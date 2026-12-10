@@ -22,6 +22,11 @@ import {
     terminal as nativeTerminal,
 } from './host.js';
 import { initializeUpdates } from './updates.js';
+import * as ui from './ui.js';
+import { hydrateIcons, icon } from './icons.js';
+import { btn, dot, el, empty, ib, makeTable, pill, tr } from './views/kit.js';
+import { mountHostView } from './views/host.js';
+import { mountDockerView } from './views/docker.js';
 import {
     changeProfile,
     events,
@@ -36,7 +41,7 @@ const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = {
     profiles: [],
     active: null,
-    view: 'overview',
+    view: 'servers',
     socket: null,
     connectionMessage: '',
     parkedShells: new Map(),
@@ -49,23 +54,28 @@ const state = {
     directoryRequest: null,
     fileRequest: null,
     nginxTab: 'sites',
+    pendingView: null,
     directoryLoaded: false,
-    composeFilter: null,
     vmDetail: null,
     savedContent: '',
 };
 const names = {
-    overview: 'Servers',
+    host: 'Overview',
+    servers: 'Servers',
+    docker: 'Docker',
+    compose: 'Compose',
     terminal: 'Terminal',
-    docker: 'Containers',
-    compose: 'Docker Compose',
     files: 'Files',
-    vms: 'Virtual machines',
+    vms: 'Machines',
     nginx: 'Nginx',
     firewall: 'Firewall',
+    prefs: 'Settings',
+};
+const pageIcons = {
+    host: 'gauge', servers: 'server', docker: 'container', compose: 'layers', terminal: 'square-terminal',
+    files: 'folder', vms: 'monitor', nginx: 'globe', firewall: 'shield', prefs: 'settings',
 };
 const inventories = {
-    docker: 'docker.list',
     compose: 'compose.list',
     vms: 'vm.list',
     firewall: 'firewall.status',
@@ -73,51 +83,69 @@ const inventories = {
 const connected = () => Boolean(state.active && state.socket?.ready);
 const selectedProfile = () =>
     state.profiles.find((profile) => profile.id === state.active);
+const toast = ui.toast;
+const setIcon = (button, name) => button.querySelector('svg')?.replaceWith(icon(name));
 const renderConnection = () => {
     $$('[data-view]').forEach((button) => {
-        button.hidden = button.dataset.view !== 'overview' && !connected();
+        button.hidden = !['servers', 'prefs'].includes(button.dataset.view) && !connected();
     });
+    $('.bnav').hidden = !connected();
+    $('[data-app]').toggleAttribute('data-connected', connected());
     $('[data-disconnect]').hidden = !state.socket;
+    const profile = selectedProfile();
+    const tone = connected() ? 'ok' : state.socket ? 'warn' : '';
+    $$('[data-server-dot]').forEach((dot) => {
+        dot.className = `dot ${tone}`.trim();
+    });
+    $$('[data-server-name]').forEach((name) => {
+        name.textContent = profile?.name ?? 'No server';
+    });
+    $('[data-server-status]').textContent = !profile ? '' : connected() ? 'connected' : state.socket ? 'connecting…' : 'offline';
+    $('[data-server-address]').textContent = profile ? `${profile.username}@${profile.host}` : '';
     const status = $('[data-server-connection]');
     if (status.textContent !== state.connectionMessage)
         status.textContent = state.connectionMessage;
 };
-const toast = (message) => {
-    const el = $('[data-toast]');
-    el.textContent = message;
-    el.hidden = false;
-    clearTimeout(toast.timer);
-    toast.timer = setTimeout(() => {
-        el.hidden = true;
-    }, 4000);
-};
+const authLabels = { password: 'Password', key: 'Private key' };
 const render = () => {
     const list = $('[data-server-list]');
     list.replaceChildren();
+    const query = $('[data-server-search]').value.trim().toLowerCase();
     $('[data-server-count]').textContent = state.profiles.length;
-    const active = selectedProfile();
-    $('[data-active-name]').textContent = active?.name || 'None';
     $('[data-empty]').hidden = state.profiles.length > 0;
-    state.profiles.forEach((profile) => {
-        const card = $(
-            '[data-server-template]',
-        ).content.firstElementChild.cloneNode(true);
-        card.dataset.id = profile.id;
-        $('strong', card).textContent = profile.name;
-        $('small', card).textContent =
-            `${profile.username}@${profile.host}:${profile.port}`;
-        $('.server-badge', card).textContent =
-            profile.id === state.active
-                ? connected()
-                    ? 'CONNECTED'
-                    : state.socket
-                      ? 'CONNECTING'
-                      : 'RECONNECT'
-                : state.parkedShells.has(profile.id) ? 'CONNECTED' : 'CONNECT';
-        card.classList.toggle('selected', profile.id === state.active);
-        card.classList.toggle('connecting', profile.id === state.active && Boolean(state.socket) && !connected());
-        list.append(card);
-    });
+    state.profiles
+        .filter((profile) => `${profile.name} ${profile.host}`.toLowerCase().includes(query))
+        .forEach((profile) => {
+            const card = $('[data-server-template]').content.firstElementChild.cloneNode(true);
+            card.dataset.id = profile.id;
+            $('[data-card-name]', card).textContent = profile.name;
+            $('[data-server-addr]', card).textContent = `${profile.username}@${profile.host}:${profile.port}`;
+            $('[data-server-auth]', card).textContent = authLabels[profile.auth] ?? profile.auth;
+            $('[data-server-tmux]', card).hidden = !profile.persistent;
+            const label =
+                profile.id === state.active
+                    ? connected()
+                        ? 'Connected'
+                        : state.socket
+                          ? 'Connecting'
+                          : 'Reconnect'
+                    : state.parkedShells.has(profile.id) ? 'Connected' : 'Connect';
+            const badge = $('[data-server-badge]', card);
+            badge.textContent = label;
+            badge.classList.toggle('ok', label === 'Connected');
+            badge.classList.toggle('warn', label === 'Connecting');
+            $('[data-card-dot]', card).classList.toggle('ok', label === 'Connected');
+            $('[data-card-dot]', card).classList.toggle('warn', label === 'Connecting');
+            $('[data-server-open]', card).textContent = label === 'Connected' ? 'Open' : label;
+            $('[data-server-act="open"]', card).disabled = label === 'Connecting';
+            hydrateIcons(card);
+            card.classList.toggle('selected', profile.id === state.active);
+            list.append(card);
+        });
+    if (state.profiles.length) {
+        if (!list.children.length) list.append(el('p', { class: 'dim', text: 'No servers match.' }));
+        list.append(el('button', { type: 'button', class: 'card empty addcard', 'data-add': true }, icon('plus'), el('b', { text: 'Add server' }), el('span', { text: 'SSH key or password' })));
+    }
     renderConnection();
 };
 const connectionChanged = (before, after, socket) =>
@@ -176,18 +204,46 @@ const resetFiles = () => {
     state.fileRequest = null;
     state.directoryLoaded = false;
     $('[data-file-path]').value = '/';
-    $('[data-file-create]').reset();
+    renderCrumbs('/');
     $('[data-file-list]').replaceChildren();
 };
-const canCloseFile = () =>
+const canCloseFile = async () =>
     !state.filePath ||
     editor.getValue() === state.savedContent ||
-    confirm('Discard unsaved changes?');
+    ui.confirmAction({
+        title: 'Discard unsaved changes?',
+        message: 'The file has edits that have not been saved.',
+        confirmLabel: 'Discard',
+    });
+const crumb = (label, path) => el('button', { type: 'button', 'data-file-dir': path, text: label });
+const renderCrumbs = (path) => {
+    const parts = path.split('/').filter(Boolean);
+    const nav = $('[data-file-crumbs]');
+    nav.replaceChildren(
+        crumb('/', '/'),
+        ...parts.flatMap((part, index) => [icon('chevron-right'), crumb(part, `/${parts.slice(0, index + 1).join('/')}`)]),
+    );
+    nav.scrollLeft = nav.scrollWidth;
+};
+const setPathEditing = (editing) => {
+    $('[data-file-crumbs]').hidden = editing;
+    $('[data-file-path-form]').hidden = !editing;
+    $('[data-file-path-edit]').setAttribute('aria-pressed', String(editing));
+    if (editing) {
+        $('[data-file-path]').focus();
+        $('[data-file-path]').select();
+    }
+};
+const fileIcons = { directory: 'folder', file: 'file-text', symlink: 'link' };
+const fileCols = [
+    { label: 'Name', w: 'minmax(180px, 1fr)', icon: 'file', m: 1 },
+    { label: 'Type', w: '110px' },
+];
 const showEntries = (data) => {
     state.directory = data.path;
-    $('[data-file-path-edit]').textContent = data.path;
+    renderCrumbs(data.path);
+    setPathEditing(false);
     const list = $('[data-file-list]');
-    list.replaceChildren();
     const entries = [...data.entries].sort(
         (a, b) =>
             (a.type === 'directory' ? 0 : 1) -
@@ -195,35 +251,88 @@ const showEntries = (data) => {
             a.name.localeCompare(b.name),
     );
     if (!entries.length) {
-        const empty = document.createElement('p');
-        empty.textContent = 'This directory is empty.';
-        list.append(empty);
+        list.replaceChildren(empty('folder-open', 'This directory is empty.'));
+        return;
     }
+    const { root, tl } = makeTable(fileCols);
     entries.forEach((entry) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'file-entry';
-        button.dataset.fileEntry = entry.name;
-        button.dataset.fileType = entry.type;
-        button.disabled = !['directory', 'file'].includes(entry.type);
-        const icon = document.createElement('span');
-        icon.textContent = entry.type === 'directory' ? '▸' : '▤';
-        const name = document.createElement('span');
-        name.textContent = entry.name;
-        const kind = document.createElement('small');
-        kind.textContent = entry.type;
-        button.append(icon, name, kind);
-        list.append(button);
+        const openable = ['directory', 'file'].includes(entry.type);
+        tl.append(tr([
+            el('div', null,
+                el('div', { class: 't1' }, el('span', { class: `fic${entry.type === 'directory' ? ' dir' : ''}` }, icon(fileIcons[entry.type] ?? 'file')), entry.name),
+                el('div', { class: 'msub' }, el('span', { text: entry.type }))),
+            el('span', { class: 'dim', text: entry.type }),
+        ], fileCols, openable
+            ? { tabindex: '0', role: 'button', 'data-file-entry': entry.name, 'data-file-type': entry.type }
+            : { 'aria-disabled': 'true' }));
     });
+    list.replaceChildren(root);
+};
+let fabHandler = null;
+const syncActions = () => {
+    const hasActions = $('[data-page-actions]').children.length > 0;
+    $('[data-actions-sep]').hidden = !hasActions;
+    $('[data-appbar-actions]').hidden = !hasActions || Boolean(fabHandler);
+};
+const setPageActions = (nodes = []) => {
+    $('[data-page-actions]').replaceChildren(...nodes);
+    syncActions();
+};
+const setFab = (spec) => {
+    const fab = $('[data-fab]');
+    fabHandler = spec?.onClick ?? null;
+    fab.hidden = !spec;
+    fab.replaceChildren(...(spec ? [icon(spec.icon)] : []));
+    fab.setAttribute('aria-label', spec?.label ?? '');
+    fab.title = spec?.label ?? '';
+    $('[data-app]').toggleAttribute('data-has-fab', Boolean(spec));
+    syncActions();
+};
+const openProfileDialog = (profile) => {
+    const form = $('[data-profile-form]');
+    form.reset();
+    form.elements.id.value = '';
+    Object.entries(profile ?? {}).forEach(([key, value]) => {
+        if (form.elements[key] && key !== 'secret' && key !== 'passphrase') {
+            if (form.elements[key].type === 'checkbox')
+                form.elements[key].checked = Boolean(value);
+            else form.elements[key].value = value;
+        }
+    });
+    syncAuthFields(form);
+    $('[data-dialog-title]').textContent = profile ? 'Edit server' : 'Add a server';
+    $('[data-profile-error]').textContent = '';
+    $('[data-profile-dialog]').showModal();
+};
+const views = {};
+const refreshAction = () => ib('refresh-cw', 'Refresh', { 'data-page-act': 'refresh' });
+const pageSetups = {
+    servers: () => {
+        setPageActions([btn('plus', 'Add server', { 'data-add': true }, 'pri')]);
+        setFab({ icon: 'plus', label: 'Add server', onClick: () => openProfileDialog() });
+    },
+    compose: () => setPageActions([refreshAction()]),
+    vms: () => setPageActions([refreshAction()]),
+    files: () => setFab({ icon: 'file-plus', label: 'New file', onClick: () => openNewFile() }),
+    nginx: () => setPageActions([
+        refreshAction(),
+        btn('circle-check', 'Test config', { 'data-page-act': 'nginx-test' }),
+        btn('rotate-cw', 'Reload', { 'data-page-act': 'nginx-reload' }),
+        btn('lock', 'Set up SSL', { 'data-page-act': 'nginx-ssl' }, 'pri'),
+    ]),
+    firewall: () => {
+        setPageActions([refreshAction(), btn('plus', 'Add rule', { 'data-page-act': 'firewall-add' }, 'pri')]);
+        setFab({ icon: 'plus', label: 'Add rule', onClick: () => openRuleSheet() });
+    },
 };
 const showView = (view) => {
-    if (view !== 'overview' && !connected()) return;
+    if (!['servers', 'prefs'].includes(view) && !connected()) return;
     const socket = state.socket;
-    if (socket && view !== 'overview') {
+    if (socket && view !== 'servers') {
         clearTimeout(socket.idleTimer);
         socket.expiresAt = null;
     }
-    if (socket && view === 'overview' && state.view !== 'overview') {
+    if (socket && view === 'servers' && state.view !== 'servers') {
         const gracePeriod = 5 * 60 * 1000;
         socket.expiresAt = Date.now() + gracePeriod;
         socket.idleTimer = setTimeout(() => {
@@ -235,9 +344,10 @@ const showView = (view) => {
             }
         }, gracePeriod);
     }
+    const previous = state.view;
+    if (previous !== view) views[previous]?.hide?.();
     state.view = view;
     $('[data-app]').dataset.activeView = view;
-    $('[data-add]').hidden = view !== 'overview';
     $$('[data-screen]').forEach((screen) => {
         screen.hidden = screen.dataset.screen !== view;
     });
@@ -246,12 +356,15 @@ const showView = (view) => {
             button.setAttribute('aria-current', 'page');
         else button.removeAttribute('aria-current');
     });
-    $('[data-title]').textContent = names[view];
+    const more = $('[data-more]');
+    if (['host', 'docker', 'terminal', 'files'].includes(view)) more.removeAttribute('aria-current');
+    else more.setAttribute('aria-current', 'page');
     $('[data-page-name]').textContent = names[view];
-    $('[data-workspace-name]').textContent =
-        view === 'overview' ? 'WORKSPACE' : selectedProfile().name;
-    document.body.classList.remove('menu-open');
-    $('[data-menu]').setAttribute('aria-expanded', 'false');
+    setPageActions([]);
+    setFab(null);
+    pageSetups[view]?.();
+    if (view !== 'terminal') $('.app').style.removeProperty('--app-height');
+    if (previous !== view) views[view]?.show?.();
     if (view === 'terminal')
         setTimeout(() => {
             if (state.view !== 'terminal') return;
@@ -265,12 +378,28 @@ const showView = (view) => {
     if (view === 'nginx') loadNginx();
     if (inventories[view]) loadInventory(view);
 };
-const makeTerminal = () => new Terminal({
-    cursorBlink: true,
-    fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
-    fontSize: 13,
-    theme: { background: '#10171c', foreground: '#dce8d7', cursor: '#c9eb76' },
-});
+const terminals = new Set();
+const terminalTheme = () => {
+    const css = getComputedStyle(document.documentElement);
+    const token = (name) => css.getPropertyValue(name).trim();
+    return { background: token('--term'), foreground: token('--term-ink'), cursor: token('--accent') };
+};
+let terminalFont = 13;
+const makeTerminal = () => {
+    const instance = new Terminal({
+        cursorBlink: true,
+        fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
+        fontSize: terminalFont,
+        theme: terminalTheme(),
+    });
+    terminals.add(instance);
+    return instance;
+};
+document.addEventListener('themechange', () =>
+    terminals.forEach((instance) => {
+        instance.options.theme = terminalTheme();
+    }),
+);
 let terminal;
 let fit;
 const attachShell = (socket) => {
@@ -309,6 +438,7 @@ const disposeShell = (socket) => {
     clearInterval(socket.inventoryTimer);
     state.parkedShells.delete(socket.profile.id);
     socket.close?.().catch(() => {});
+    terminals.delete(socket.terminal);
     socket.terminal.dispose();
     socket.element.remove();
 };
@@ -329,26 +459,17 @@ const clearHost = (message = '', retainShell = false) => {
     $('[data-terminal-label]').textContent = 'TERMINAL · DISCONNECTED';
     resetFiles();
     state.resources.clear();
-    state.composeFilter = null;
     state.vmDetail = null;
-    $('[data-compose-filter-bar]').hidden = true;
-    $('[data-vm-inventory]').hidden = false;
-    $('[data-vm-details]').hidden = true;
-    $('[data-container-search]').value = '';
-    $('[data-container-filter]').replaceChildren(
-        new Option('All statuses', ''),
-    );
+    state.pendingView = null;
+    resetNginx();
+    Object.values(views).forEach((view) => view.reset?.());
     Object.keys(inventories).forEach((view) => {
         const screen = $(`[data-screen="${view}"]`);
         $('[data-resource-list]', screen).replaceChildren();
         $('[data-resource-message]', screen).textContent = '';
     });
-    $$('[data-output]').forEach((output) => {
-        output.textContent = '';
-        if (output.closest('[data-screen="docker"], [data-screen="compose"]'))
-            output.hidden = true;
-    });
-    showView('overview');
+    $$('[data-firewall-summary], [data-firewall-listening]').forEach((node) => node.replaceChildren());
+    showView('servers');
     render();
 };
 const sendTerminalInput = (socket, input) => {
@@ -388,22 +509,41 @@ const createShell = (profile) => {
     bindTerminal(terminal, () => socket);
     return socket;
 };
+const applyTerminalFont = (size) => {
+    terminalFont = Math.min(22, Math.max(9, size));
+    terminals.forEach((instance) => {
+        instance.options.fontSize = terminalFont;
+    });
+    fitTerminal();
+};
+const terminalTool = async (tool) => {
+    const instance = activeTerminal();
+    if (!instance) return;
+    if (tool === 'copy') {
+        const text = instance.getSelection();
+        if (!text) return toast('Select text in the terminal first.');
+        await navigator.clipboard.writeText(text).then(() => toast('Copied.'), () => toast('Clipboard access was denied.'));
+        return;
+    }
+    if (tool === 'paste') {
+        const text = await navigator.clipboard.readText().catch(() => null);
+        if (text == null) return toast('Clipboard access was denied.');
+        instance.paste(text);
+    }
+    if (tool === 'smaller') applyTerminalFont(terminalFont - 1);
+    if (tool === 'larger') applyTerminalFont(terminalFont + 1);
+    if (tool === 'clear') instance.clear();
+    instance.focus();
+};
 const fitTerminal = () => {
     if (state.view !== 'terminal') return;
-    if (window.visualViewport) {
-        $('[data-screen="terminal"]').style.setProperty(
-            '--terminal-viewport', `${window.visualViewport.height}px`,
-        );
-    }
+    if (window.visualViewport && window.matchMedia('(max-width: 760px)').matches)
+        $('.app').style.setProperty('--app-height', `${window.visualViewport.height}px`);
     (state.vmConsole ? vmFit : fit).fit();
 };
 window.addEventListener('resize', fitTerminal);
 window.visualViewport?.addEventListener('resize', fitTerminal);
 
-const openTerminal = () => {
-    if (!connected()) return;
-    showView('terminal');
-};
 const openVmConsole = async (name) => {
     if (!connected() || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(name)) {
         toast('Invalid virtual machine name.');
@@ -468,7 +608,10 @@ const connect = async () => {
         label.textContent = `TERMINAL · ${profile.name}`;
         state.connectionMessage = `Connected to ${profile.name}.`;
         render();
-        showView('terminal');
+        const view = state.pendingView ?? 'host';
+        state.pendingView = null;
+        if (view === 'docker') views.docker?.setProject?.(null);
+        showView(view);
         refreshInventories();
         socket.inventoryTimer = setInterval(refreshInventories, 60000);
     };
@@ -545,119 +688,152 @@ const connect = async () => {
     }
 };
 const resourceActions = new WeakMap();
-const resourceItems = new WeakMap();
+const actionIcons = {
+    'compose.status': 'list',
+    'compose.start': 'circle-play',
+    'compose.stop': 'circle-stop',
+    'compose.restart': 'rotate-cw',
+    'compose.logs': 'scroll-text',
+    'vm.start': 'play',
+    'vm.stop': 'power',
+    'vm.restart': 'rotate-cw',
+    'firewall.delete': 'trash-2',
+};
+const actionLabels = { 'compose.start': 'Up' };
+const toneClass = { positive: 'ok', warning: 'warn' };
+const composeCard = (item, actions) => {
+    const tone = item.total && item.running === item.total ? 'ok' : item.running ? 'warn' : item.tone === 'warning' ? 'bad' : '';
+    const states = Array.from({ length: item.total }, (_, index) => dot(index < item.running ? 'ok' : tone === 'bad' ? 'bad' : ''));
+    const badge = pill(tone, item.total ? `${item.running}/${item.total}` : 'Not started');
+    badge.title = item.status;
+    return el('article', { class: 'card stack' },
+        el('div', { class: 'h' },
+            el('span', { class: 'si' }, icon('layers')),
+            el('div', { class: 'grow' }, el('b', { text: item.name }), el('span', { class: 't2', text: item.detail })),
+            badge),
+        el('div', { class: 'svcdots', title: item.status }, ...(states.length ? states : [el('span', { class: 'dim', text: 'No containers' })])),
+        el('div', { class: 'acts' },
+            el('div', { class: 'ra' }, ...actions),
+            btn('container', 'Containers', { 'data-compose-containers': item.project }, 'ghost')));
+};
+const vmCard = (item, actions) => {
+    const running = item.status === 'running';
+    const stateIcon = running ? 'circle-play' : /paused/.test(item.status) ? 'circle-pause' : 'power';
+    return el('article', { class: 'card vm' },
+        el('div', { class: 'h' },
+            el('span', { class: 'os' }, icon('monitor')),
+            el('div', { class: 'grow' }, el('b', { text: item.name })),
+            pill(toneClass[item.tone] ?? '', item.status, stateIcon)),
+        el('div', { class: 'acts' },
+            el('div', { class: 'ra' }, ...actions),
+            el('div', { class: 'ra' },
+                ib('info', 'Details', { 'data-vm-details': item.name }),
+                ib('monitor-play', 'Console', { 'data-vm-console': item.name, disabled: !running }))));
+};
+const ruleBadge = (status) => {
+    const verb = status.split(/\s+/)[0].toUpperCase();
+    return el('span', { class: `act ${verb === 'REJECT' ? 'DENY' : verb}`, text: status });
+};
+const ruleCols = [
+    { label: '#', w: '44px' },
+    { label: 'Action', w: '120px' },
+    { label: 'To', w: 'minmax(110px, 1fr)', icon: 'arrow-right', m: 1 },
+    { label: 'From', w: 'minmax(120px, 1.4fr)' },
+    { label: '', w: '44px', m: 1 },
+];
+const listeningCols = [
+    { label: 'Address', w: 'minmax(140px, 1fr)', icon: 'plug', m: 1 },
+    { label: 'Process', w: 'minmax(100px, 1fr)' },
+];
+const listeningAddress = ({ address, port }) => (address.includes(':') ? `[${address}]:${port}` : `${address}:${port}`);
+const summaryCard = (iconName, tone, value, label) =>
+    el('section', { class: 'card sumc' }, el('span', { class: `ic ${tone}`.trim() }, icon(iconName)), el('div', null, el('b', { text: value }), el('small', { text: label })));
+const renderFirewall = (inventory, items, list, buttonsFor) => {
+    const status = inventory.summary?.replace(/^UFW:\s*/, '') ?? '';
+    const active = /^active/i.test(status);
+    $('[data-firewall-summary]').replaceChildren(
+        summaryCard(active ? 'shield-check' : 'shield-off', active ? 'ok' : 'warn', status ? status[0].toUpperCase() + status.slice(1) : '—', 'UFW status'),
+        summaryCard('list-ordered', '', String(inventory.items ? items.length : '—'), 'firewall rules'),
+        summaryCard('radio', '', String(inventory.listening ? inventory.listening.length : '—'), 'listening sockets'),
+    );
+    if (!items.length) list.replaceChildren(empty('shield', inventory.items ? 'No rules' : 'No data'));
+    else {
+        const { root, tl } = makeTable(ruleCols);
+        items.forEach((item) => tl.append(tr([
+            el('span', { class: 'mono dim', text: item.id }),
+            ruleBadge(item.status),
+            el('div', null, el('div', { class: 't1 mono', text: item.name }), el('div', { class: 'msub' }, ruleBadge(item.status), el('span', { text: item.detail }))),
+            el('span', { class: 'mono', text: item.detail || '—' }),
+            el('div', { class: 'ra' }, ...buttonsFor(item)),
+        ], ruleCols)));
+        list.replaceChildren(root);
+    }
+    const sockets = inventory.listening;
+    const target = $('[data-firewall-listening]');
+    if (!sockets) {
+        target.replaceChildren(empty('radio', inventory.items ? 'Could not read listening ports.' : 'Loading…'));
+        return;
+    }
+    if (!sockets.length) {
+        target.replaceChildren(empty('radio', 'Nothing is listening.'));
+        return;
+    }
+    const { root, tl } = makeTable(listeningCols);
+    [...sockets].sort((a, b) => a.port - b.port || a.protocol.localeCompare(b.protocol)).forEach((socket) => {
+        const owner = socket.process ? `${socket.process} · pid ${socket.pid}` : '—';
+        tl.append(tr([
+            el('div', null,
+                el('div', { class: 't1 mono', text: listeningAddress(socket) }, el('span', { class: 'chip', text: socket.protocol })),
+                el('div', { class: 'msub' }, el('span', { text: owner }))),
+            el('div', null, el('div', { class: 't1', text: socket.process ?? '—' }), el('div', { class: 't2', text: socket.pid ? `pid ${socket.pid}` : '' })),
+        ], listeningCols));
+    });
+    target.replaceChildren(root);
+};
+const renderers = { compose: composeCard, vms: vmCard };
 const renderInventory = (view) => {
     const inventory = state.resources.get(view);
     if (!inventory) return;
     const screen = $(`[data-screen="${view}"]`);
     const list = $('[data-resource-list]', screen);
-    let items = inventory.items ?? [];
-    if (view === 'docker') {
-        const search = $('[data-container-search]').value.trim().toLowerCase();
-        const filter = $('[data-container-filter]');
-        const selected = filter.value;
-        const statuses = [...new Set(items.map((item) => item.status))].sort();
-        const options = [
-            ...new Set([...statuses, ...(selected ? [selected] : [])]),
-        ].sort();
-        if (
-            options.join('\n') !==
-            [...filter.options]
-                .slice(1)
-                .map((option) => option.value)
-                .join('\n')
-        ) {
-            filter.replaceChildren(
-                new Option('All statuses', ''),
-                ...options.map((status) => new Option(status, status)),
-            );
-            filter.value = selected;
-        }
-        items = items.filter(
-            (item) =>
-                (!state.composeFilter || item.composeDirectory === `/opt/services/${state.composeFilter}`) &&
-                (!selected || item.status === selected) &&
-                (!search ||
-                    [item.name, item.id, item.detail].some((value) =>
-                        value?.toLowerCase().includes(search),
-                    )),
-        );
-    }
+    const items = inventory.items ?? [];
     const message = [
         inventory.error,
-        inventory.summary,
         !inventory.items && !inventory.error && 'Loading…',
         inventory.items && !inventory.items.length && 'No items found.',
-        inventory.items?.length > 0 &&
-            !items.length &&
-            'No containers match your filters.',
     ]
         .filter(Boolean)
         .join(' ');
     const status = $('[data-resource-message]', screen);
     if (status.textContent !== message) status.textContent = message;
+    const count = $('[data-resource-count]', screen);
+    if (count) count.textContent = items.length;
     const signature = JSON.stringify([
         items,
         inventory.busy,
         inventory.error,
         inventory.updated,
+        inventory.listening,
     ]);
     if (inventory.signature === signature) return;
     inventory.signature = signature;
-    const focused = document.activeElement;
-    const focusedAction = resourceActions.get(focused);
+    const focusedAction = resourceActions.get(document.activeElement);
     let nextFocus;
-    const rows = items.map((item) => {
-        const row = $(
-            '[data-resource-template]',
-        ).content.firstElementChild.cloneNode(true);
-        const name = $('[data-resource-name]', row);
-        name.textContent = item.name;
-        if (view === 'compose' || view === 'vms') {
-            const link = document.createElement('button');
-            link.type = 'button';
-            link.className = 'secondary';
-            link.textContent = item.name;
-            resourceItems.set(link, { view, item });
-            name.replaceWith(link);
-        }
-        $('[data-resource-detail]', row).textContent = item.detail;
-        const indicator = $('[data-resource-status]', row);
-        indicator.textContent = inventory.error
-            ? `${item.status} (last known)`
-            : item.status;
-        indicator.dataset.tone = inventory.error ? 'warning' : item.tone;
-        indicator.title = `${item.name}: ${item.status}${
-            inventory.error ? ' (refresh failed, last known)' : ''
-        } · updated ${inventory.updated?.toLocaleTimeString() ?? 'never'}`;
-        const actions = $('[data-resource-actions]', row);
-        actions.append(
-            ...item.actions.map((operation) => {
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.className = 'secondary';
-                button.textContent = operation.label;
-                button.setAttribute(
-                    'aria-label',
-                    `${operation.label} ${item.name}`,
-                );
-                button.disabled = Boolean(inventory.busy || inventory.error);
-                resourceActions.set(button, { view, item, operation });
-                if (
-                    focusedAction?.item.id === item.id &&
-                    focusedAction.operation.action === operation.action
-                )
-                    nextFocus = button;
-                return button;
-            }),
-        );
-        return row;
-    });
-    list.replaceChildren(...rows);
+    const buttonsFor = (item) =>
+        item.actions.map((operation) => {
+            const label = actionLabels[operation.action] ?? operation.label;
+            const button = ib(actionIcons[operation.action] ?? 'zap', label, { 'aria-label': `${label} ${item.name}` }, operation.action === 'firewall.delete' ? 'sm dng' : '');
+            button.disabled = Boolean(inventory.busy || inventory.error);
+            resourceActions.set(button, { view, item, operation });
+            if (focusedAction?.item.id === item.id && focusedAction.operation.action === operation.action) nextFocus = button;
+            return button;
+        });
+    if (view === 'firewall') renderFirewall(inventory, items, list, buttonsFor);
+    else list.replaceChildren(...items.map((item) => renderers[view](item, buttonsFor(item))));
     nextFocus?.focus({ preventScroll: true });
 };
 const loadInventory = async (view) => {
-    if (!connected()) return;
+    if (!connected() || !inventories[view]) return;
     const socket = state.socket;
     let inventory = state.resources.get(view);
     if (!inventory) {
@@ -665,14 +841,21 @@ const loadInventory = async (view) => {
         state.resources.set(view, inventory);
     }
     if (inventory.busy || inventory.pending) return;
-    const request = operate(selectedProfile(), { action: inventories[view] });
+    const profile = selectedProfile();
+    const request = Promise.all([
+        operate(profile, { action: inventories[view] }),
+        view === 'firewall'
+            ? operate(profile, { action: 'firewall.listening' }).then((result) => result.items, () => null)
+            : null,
+    ]);
     inventory.pending = request;
     renderInventory(view);
     try {
-        const result = await request;
+        const [result, listening] = await request;
         if (state.socket !== socket || inventory.busy) return;
         inventory.items = result.items;
         inventory.summary = result.summary;
+        inventory.listening = listening;
         inventory.error = null;
         inventory.updated = new Date();
     } catch (error) {
@@ -686,13 +869,30 @@ const loadInventory = async (view) => {
 const refreshInventories = () => {
     Object.keys(inventories).forEach((view) => loadInventory(view));
 };
+const showOutput = (title, text, { subtitle, kind = 'full', size = '' } = {}) =>
+    ui.openSheet({
+        title,
+        subtitle,
+        icon: 'scroll-text',
+        kind,
+        size,
+        body: el('pre', { class: 'lines', text: text?.trim() || 'No output.' }),
+    });
 const runResourceAction = async (view, operation, item) => {
     if (!connected()) return;
     const socket = state.socket;
     const profile = selectedProfile();
     const inventory = state.resources.get(view);
     if (!inventory || inventory.busy || (item && inventory.error)) return;
-    if (operation.confirm && !confirm(operation.confirm)) return;
+    if (
+        operation.confirm &&
+        !(await ui.confirmAction({
+            title: `${operation.label}?`,
+            message: operation.confirm,
+            confirmLabel: operation.label,
+        }))
+    )
+        return;
     inventory.busy = true;
     renderInventory(view);
     try {
@@ -701,10 +901,8 @@ const runResourceAction = async (view, operation, item) => {
             ...operation.args,
         });
         if (state.socket !== socket) return;
-        const output = $('[data-output]', $(`[data-screen="${view}"]`));
-        if (item && output && /\.(logs|status)$/.test(operation.action)) {
-            output.textContent = `${item.name} · ${operation.label}\n${data.output || 'No output.'}`;
-            output.hidden = false;
+        if (item && /\.(logs|status)$/.test(operation.action)) {
+            showOutput(item.name, data.output, { subtitle: operation.label });
         } else {
             toast(`${operation.label} completed.`);
         }
@@ -719,41 +917,65 @@ const runResourceAction = async (view, operation, item) => {
         }
     }
 };
-const showVmDetails = async (name) => {
-    if (!connected()) return;
-    state.vmDetail = name;
+const vmForceAction = async (name, action, label, reload) => {
+    if (
+        !connected() ||
+        !(await ui.confirmAction({
+            title: `${label} ${name}?`,
+            message: 'This may cause data loss.',
+            confirmLabel: label,
+        }))
+    )
+        return;
     const socket = state.socket;
-    $('[data-vm-inventory]').hidden = true;
-    $('[data-vm-details]').hidden = false;
-    $('[data-vm-name]').textContent = name;
-    const output = $('[data-vm-statistics]');
-    output.textContent = 'Loading statistics…';
-    try {
-        const result = await operate(selectedProfile(), { action: 'vm.details', name });
-        if (state.socket === socket && state.vmDetail === name)
-            output.textContent = result.output || 'No statistics available.';
-    } catch (error) {
-        if (state.socket === socket && state.vmDetail === name)
-            output.textContent = `Could not load statistics: ${error.message ?? String(error)}`;
-    }
-};
-const vmForceAction = async (button, action, label) => {
-    const name = state.vmDetail;
-    if (!connected() || !name || !confirm(`${label} ${name}? This may cause data loss.`)) return;
-    const socket = state.socket;
-    button.disabled = true;
     try {
         await operate(selectedProfile(), { action, name });
         if (state.socket === socket && state.vmDetail === name) {
             toast(`${label} completed.`);
-            showVmDetails(name);
+            reload();
             loadInventory('vms');
         }
     } catch (error) {
         if (state.socket === socket) toast(error.message ?? String(error));
-    } finally {
-        button.disabled = false;
     }
+};
+const showVmDetails = (name) => {
+    if (!connected()) return;
+    state.vmDetail = name;
+    const socket = state.socket;
+    const output = el('pre', { class: 'lines', text: 'Loading statistics…' });
+    const load = async () => {
+        output.textContent = 'Loading statistics…';
+        try {
+            const result = await operate(selectedProfile(), { action: 'vm.details', name });
+            if (state.socket === socket && state.vmDetail === name)
+                output.textContent = result.output || 'No statistics available.';
+        } catch (error) {
+            if (state.socket === socket && state.vmDetail === name)
+                output.textContent = `Could not load statistics: ${error.message ?? String(error)}`;
+        }
+    };
+    const keepOpen = (task) => async () => {
+        await task();
+        return false;
+    };
+    const sheet = ui.openSheet({
+        title: name,
+        subtitle: 'Virtual machine statistics',
+        icon: 'monitor',
+        kind: 'full',
+        body: output,
+        actions: [
+            { label: 'Refresh', icon: 'refresh-cw', onClick: keepOpen(load) },
+            { label: 'Console', icon: 'monitor-play', onClick: () => { openVmConsole(name); } },
+            { label: 'Force reset', danger: true, onClick: keepOpen(() => vmForceAction(name, 'vm.reset', 'Force reset', load)) },
+            { label: 'Force shutdown', danger: true, onClick: keepOpen(() => vmForceAction(name, 'vm.destroy', 'Force shutdown', load)) },
+        ],
+    });
+    sheet.element.addEventListener('close', () => {
+        if (state.vmDetail === name) state.vmDetail = null;
+    });
+    load();
 };
 const browseDirectory = async (path) => {
     if (!connected()) return;
@@ -776,12 +998,28 @@ const browseDirectory = async (path) => {
         if (state.directoryRequest === request) state.directoryRequest = null;
     }
 };
+const nginxCols = {
+    sites: [
+        { label: 'Site', w: 'minmax(180px, 1.2fr)', icon: 'globe', m: 1 },
+        { label: 'Location', w: 'minmax(180px, 1.4fr)' },
+        { label: 'State', w: '110px' },
+        { label: '', w: '120px', m: 1 },
+    ],
+    templates: [
+        { label: 'Template', w: 'minmax(180px, 1.2fr)', icon: 'file-code', m: 1 },
+        { label: 'Location', w: 'minmax(180px, 1.4fr)' },
+    ],
+};
+const resetNginx = () => {
+    $('[data-nginx-list]').replaceChildren(el('p', { class: 'empty', text: 'Select a server to list configurations.' }));
+    $('[data-nginx-summary]').hidden = true;
+};
 const loadNginx = async () => {
     if (!connected()) return;
     const socket = state.socket;
     const tab = state.nginxTab;
     const list = $('[data-nginx-list]');
-    list.textContent = 'Loading…';
+    list.replaceChildren(el('p', { class: 'empty', text: 'Loading…' }));
     try {
         const paths = tab === 'sites'
             ? ['/etc/nginx/sites-enabled', '/etc/nginx/sites-available']
@@ -790,30 +1028,169 @@ const loadNginx = async () => {
             operate(selectedProfile(), { action: 'files.list', path }),
         ));
         if (socket !== state.socket || tab !== state.nginxTab) return;
-        const directories = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
-        if (!directories.length) throw results[0].reason;
-        const entries = directories.flatMap((data) => data.entries
+        if (results.every((result) => result.status === 'rejected')) throw results[0].reason;
+        const entries = results.flatMap((result, index) => result.status !== 'fulfilled' ? [] : result.value.entries
             .filter((entry) => entry.type === 'file')
-            .map((entry) => ({ name: entry.name, path: `${data.path.replace(/\/$/, '')}/${entry.name}` })));
-        list.replaceChildren();
-        if (!entries.length) list.textContent = 'No configuration files found.';
-        entries.sort((a, b) => a.path.localeCompare(b.path)).forEach((entry) => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'file-entry';
-            button.dataset.nginxFile = entry.path;
-            button.textContent = tab === 'sites' ? entry.path : entry.name;
-            list.append(button);
+            .map((entry) => ({
+                name: entry.name,
+                path: `${result.value.path.replace(/\/$/, '')}/${entry.name}`,
+                enabled: paths[index].endsWith('sites-enabled'),
+            })))
+            .sort((a, b) => a.name.localeCompare(b.name));
+        const summary = $('[data-nginx-summary]');
+        summary.hidden = tab !== 'sites';
+        if (tab === 'sites') {
+            const enabled = entries.filter((entry) => entry.enabled).length;
+            summary.replaceChildren(
+                summaryCard('circle-check', 'ok', String(enabled), 'enabled sites'),
+                summaryCard('circle-pause', '', String(entries.length - enabled), 'disabled sites'),
+            );
+        }
+        if (!entries.length) {
+            list.replaceChildren(empty('globe', 'No configuration files found.'));
+            return;
+        }
+        const cols = nginxCols[tab];
+        const { root, tl } = makeTable(cols);
+        entries.forEach((entry) => {
+            const folder = entry.path.slice(0, entry.path.lastIndexOf('/'));
+            const attrs = { tabindex: '0', role: 'button', 'data-nginx-file': entry.path };
+            tl.append(tab === 'sites'
+                ? tr([
+                    el('div', null,
+                        el('div', { class: 't1' }, dot(entry.enabled ? 'ok' : ''), entry.name),
+                        el('div', { class: 'msub' }, pill(entry.enabled ? 'ok' : '', entry.enabled ? 'Enabled' : 'Disabled'), el('span', { text: folder }))),
+                    el('span', { class: 't2', text: folder }),
+                    pill(entry.enabled ? 'ok' : '', entry.enabled ? 'Enabled' : 'Disabled'),
+                    el('div', { class: 'ra' }, btn(entry.enabled ? 'circle-pause' : 'circle-play', entry.enabled ? 'Disable' : 'Enable', { 'data-nginx-toggle': entry.name, 'data-nginx-enable': String(!entry.enabled) })),
+                ], cols, attrs)
+                : tr([
+                    el('div', { class: 't1', text: entry.name }),
+                    el('span', { class: 't2', text: folder }),
+                ], cols, attrs));
         });
+        list.replaceChildren(root);
     } catch (error) {
         if (socket === state.socket && tab === state.nginxTab)
-            list.textContent = `Could not list configurations: ${error.message ?? String(error)}`;
+            list.replaceChildren(el('p', { class: 'empty', text: `Could not list configurations: ${error.message ?? String(error)}` }));
     }
+};
+const nginxToggle = async (name, enable) => {
+    if (!connected()) return;
+    const socket = state.socket;
+    try {
+        await operate(selectedProfile(), { action: enable ? 'nginx.enable' : 'nginx.disable', name });
+        toast(`${enable ? 'Enabled' : 'Disabled'} ${name}.`);
+    } catch (error) {
+        if (state.socket === socket) toast(error.message ?? String(error));
+    } finally {
+        if (state.socket === socket) loadNginx();
+    }
+};
+const nginxRun = async (actionName, title) => {
+    if (!connected()) return;
+    const socket = state.socket;
+    const options = { kind: 'dialog', size: 'lg' };
+    try {
+        const data = await operate(selectedProfile(), { action: actionName });
+        if (state.socket === socket) showOutput(title, data.output, options);
+    } catch (error) {
+        if (state.socket === socket) showOutput(`${title} failed`, error.message ?? String(error), options);
+    }
+};
+/* Small form in a sheet; Enter in a field submits. onSubmit may throw to keep the sheet open with a toast. */
+const openForm = ({ title, subtitle, icon: iconName, body, label, onSubmit }) => {
+    const sheet = ui.openSheet({
+        title,
+        subtitle,
+        icon: iconName,
+        size: 'sm',
+        body,
+        actions: [{ label: 'Cancel' }, { label, primary: true, onClick: onSubmit }],
+    });
+    body.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || !event.target.matches('input')) return;
+        event.preventDefault();
+        sheet.element.querySelector('[data-sheet-action="1"]').click();
+    });
+    body.querySelector('input')?.focus();
+    return sheet;
+};
+const field = (label, attrs) =>
+    el('label', { class: 'fld' }, el('span', { text: label }), el('input', { class: 'in', autocomplete: 'off', spellcheck: 'false', ...attrs }));
+const openSslSheet = () => {
+    if (!connected()) return;
+    const body = el('div', { class: 'form-col' },
+        field('Site name', { name: 'name', placeholder: 'example' }),
+        field('Domain', { name: 'domain', placeholder: 'example.com' }));
+    openForm({
+        title: 'Set up SSL',
+        icon: 'lock',
+        body,
+        label: 'Create certificate',
+        onSubmit: async () => {
+            const [name, domain] = ['name', 'domain'].map((key) => body.querySelector(`[name="${key}"]`).value.trim());
+            if (!name || !domain) throw new Error('Enter a site name and a domain.');
+            const data = await operate(selectedProfile(), { action: 'nginx.ssl', name, domain });
+            toast(`Certificate created. ${data.output.trim()}`);
+        },
+    });
+};
+const openRuleSheet = () => {
+    if (!connected()) return;
+    let protocol = 'tcp';
+    const seg = el('div', { class: 'seg2' }, ...['tcp', 'udp'].map((value) =>
+        el('button', { type: 'button', 'aria-pressed': String(value === protocol), text: value.toUpperCase() })));
+    seg.addEventListener('click', (event) => {
+        const pressed = event.target.closest('button');
+        if (!pressed) return;
+        protocol = pressed.textContent.toLowerCase();
+        [...seg.children].forEach((child) => child.setAttribute('aria-pressed', String(child === pressed)));
+    });
+    const body = el('div', { class: 'form-col' },
+        field('Port', { name: 'port', type: 'number', min: '1', max: '65535', placeholder: '443' }),
+        el('div', { class: 'fld' }, el('span', { text: 'Protocol' }), seg));
+    openForm({
+        title: 'Allow incoming port',
+        icon: 'shield-check',
+        body,
+        label: 'Allow',
+        onSubmit: () => {
+            const port = Number(body.querySelector('[name="port"]').value);
+            if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a port between 1 and 65535.');
+            runResourceAction('firewall', { label: 'Allow rule', action: 'firewall.allow', args: { port, protocol } });
+        },
+    });
+};
+const openNewFile = () => {
+    if (!connected()) return;
+    const body = el('div', { class: 'form-col' }, field('File name', { name: 'name', placeholder: 'notes.txt' }));
+    openForm({
+        title: 'New file',
+        subtitle: state.directory,
+        icon: 'file-plus',
+        body,
+        label: 'Create file',
+        onSubmit: async (sheet) => {
+            const input = body.querySelector('input');
+            const name = input.value;
+            if (!state.directoryLoaded || state.directoryRequest)
+                throw new Error('Browse to a directory before creating a file.');
+            if (!name || name === '.' || name === '..' || /[/\r\n]/.test(name))
+                throw new Error('Enter a file name without slashes or line breaks.');
+            const directory = state.directory;
+            const socket = state.socket;
+            sheet.close();
+            if (await editFile('files.create', `${directory.replace(/\/$/, '')}/${name}`, input) && state.socket === socket && state.directory === directory && !state.directoryRequest)
+                browseDirectory(directory);
+            return false;
+        },
+    });
 };
 const updateEditorViewport = () => {
     const viewport = window.visualViewport;
     const panel = $('[data-file-editor]');
-    if (viewport && window.matchMedia('(max-width: 800px)').matches) {
+    if (viewport && window.matchMedia('(max-width: 760px)').matches) {
         panel.style.top = `${viewport.offsetTop}px`;
         panel.style.height = `${viewport.height}px`;
     } else {
@@ -832,7 +1209,7 @@ const editFile = async (action, path, button) => {
         if (!state.hash || state.fileHost !== state.active) return false;
         args.content = editor.getValue();
         args.expectedHash = state.hash;
-    } else if (!canCloseFile()) return false;
+    } else if (!(await canCloseFile())) return false;
     const request = operate(selectedProfile(), args);
     state.fileRequest = request;
     button.disabled = true;
@@ -871,54 +1248,6 @@ const editFile = async (action, path, button) => {
         button.disabled = false;
     }
 };
-const action = async (button) => {
-    if (!connected()) return;
-    const socket = state.socket;
-    const screen = button.closest('[data-screen]');
-    const actionName = button.dataset.operation;
-    if (actionName === 'nginx.list') {
-        await loadNginx();
-        return;
-    }
-    if (actionName === 'files.list') {
-        await browseDirectory($('[data-file-path]').value);
-        return;
-    }
-    if (actionName === 'files.write') {
-        await editFile(actionName, state.filePath, button);
-        return;
-    }
-    const args = {};
-    $$('[data-arg]', screen).forEach((input) => {
-        if (input.value)
-            args[input.dataset.arg] =
-                input.type === 'number' ? Number(input.value) : input.value;
-    });
-    if (actionName === 'firewall.allow') {
-        await runResourceAction('firewall', {
-            label: 'Allow rule',
-            action: actionName,
-            args,
-        });
-        return;
-    }
-    button.disabled = true;
-    try {
-        const data = await operate(selectedProfile(), {
-            action: actionName,
-            ...args,
-        });
-        if (state.socket === socket) {
-            const output = $('[data-output]', screen);
-            output.textContent = data.output;
-            output.hidden = false;
-        }
-    } catch (error) {
-        if (state.socket === socket) toast(error.message ?? String(error));
-    } finally {
-        button.disabled = false;
-    }
-};
 const syncAuthFields = (form) => {
     const key = form.elements.auth.value === 'key';
     $('[data-password-field]', form).hidden = key;
@@ -933,32 +1262,218 @@ const syncAuthFields = (form) => {
     );
     form.elements.privateKey.disabled = form.elements.useLocalKeys.checked;
 };
-$('[data-file-editor]').addEventListener('cancel', (event) => {
+$('[data-file-editor]').addEventListener('cancel', async (event) => {
     event.preventDefault();
-    if (!state.fileRequest && canCloseFile()) closeFile();
+    if (!state.fileRequest && (await canCloseFile())) closeFile();
 });
 document.addEventListener('change', (event) => {
     const form = event.target.closest('[data-profile-form]');
     if (form && [form.elements.auth, form.elements.useLocalKeys].includes(event.target))
         syncAuthFields(form);
-    if (event.target.matches('[data-container-filter]'))
-        renderInventory('docker');
+});
+const openSync = () => {
+    $('[data-login-error]').textContent = '';
+    $('[data-sync-dialog]').showModal();
+};
+const selectProfile = async (profile, view = 'host') => {
+    if (!native) return needNative();
+    if (state.active !== profile.id) {
+        if (!(await canCloseFile())) return;
+        clearHost('', true);
+    } else if (state.socket?.expiresAt && state.socket.expiresAt <= Date.now()) {
+        clearHost();
+    }
+    state.active = profile.id;
+    if (connected()) {
+        if (view === 'docker') views.docker?.setProject?.(null);
+        showView(view);
+    } else {
+        state.pendingView = view;
+        connect();
+    }
+};
+const removeProfile = async (profile) => {
+    if (!(await ui.confirmAction({
+        title: `Delete ${profile.name}?`,
+        message: 'The saved connection is removed from your vault.',
+        confirmLabel: 'Delete',
+    }))) return;
+    try {
+        await changeProfile(profile.id, null);
+    } catch (error) {
+        toast(error.message);
+    }
+};
+const refreshView = () => {
+    if (inventories[state.view]) loadInventory(state.view);
+    else if (state.view === 'nginx') loadNginx();
+};
+const pageActs = {
+    refresh: refreshView,
+    'nginx-test': () => nginxRun('nginx.test', 'Configuration test'),
+    'nginx-reload': () => nginxRun('nginx.reload', 'Reload Nginx'),
+    'nginx-ssl': openSslSheet,
+    'firewall-add': openRuleSheet,
+};
+const openServerSwitcher = () => {
+    ui.openMenu({
+        title: 'Switch server',
+        icon: 'server',
+        items: [
+            ...state.profiles.map((profile) => ({
+                icon: profile.id === state.active ? 'check' : 'server',
+                label: profile.name,
+                onSelect: () => selectProfile(profile),
+            })),
+            ...(state.profiles.length ? ['separator'] : []),
+            { icon: 'layout-grid', label: 'All servers', onSelect: () => showView('servers') },
+            { icon: 'plus', label: 'Add server', onSelect: () => openProfileDialog() },
+        ],
+    });
+};
+const openPageActions = () => {
+    const nodes = [...$('[data-page-actions]').children];
+    ui.openMenu({
+        title: names[state.view],
+        icon: pageIcons[state.view],
+        items: nodes.map((node) => ({
+            icon: node.querySelector('svg') ?? undefined,
+            label: node.textContent.trim() || node.title || node.getAttribute('aria-label') || '',
+            danger: node.classList.contains('dng'),
+            onSelect: () => node.click(),
+        })),
+    });
+};
+const openMore = () => {
+    const body = document.createElement('div');
+    const grid = document.createElement('div');
+    grid.className = 'more-grid';
+    Object.keys(names).forEach((view) => {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.dataset.view = view;
+        if (state.view === view) tile.setAttribute('aria-current', 'page');
+        const label = document.createElement('span');
+        label.textContent = names[view];
+        tile.append(icon(pageIcons[view]), label);
+        grid.append(tile);
+    });
+    const list = document.createElement('div');
+    list.className = 'more-list';
+    const row = (iconName, text, attributes, tag = 'button') => {
+        const node = document.createElement(tag);
+        if (tag === 'button') node.type = 'button';
+        Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, value));
+        node.append(icon(iconName), Object.assign(document.createElement('span'), { textContent: text }));
+        list.append(node);
+    };
+    row('cloud', 'Vault sync', { 'data-sync-settings': '' });
+    if (!$('[data-app-updates="open"]').hidden) row('download', 'App updates', { 'data-app-updates': 'open' });
+    if (!$('[data-native-download]').hidden)
+        row('download', 'Download app', { href: $('[data-native-download]').href, target: '_blank', rel: 'noopener noreferrer' }, 'a');
+    if (state.socket) row('unplug', 'Disconnect', { 'data-disconnect': '' });
+    const themes = document.createElement('div');
+    themes.className = 'seg2';
+    [['system', 'System', 'sun-moon'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']].forEach(([value, text, name]) => {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.dataset.themeSet = value;
+        option.setAttribute('aria-pressed', String(ui.getTheme() === value));
+        option.append(icon(name), Object.assign(document.createElement('span'), { textContent: text }));
+        themes.append(option);
+    });
+    body.append(grid, list, themes);
+    body.style.display = 'contents';
+    const sheet = ui.openSheet({ title: 'More', icon: 'layout-grid', body, kind: 'dialog', size: 'sm' });
+    body.addEventListener('click', (event) => {
+        if (event.target.closest('button, a') && !event.target.closest('[data-theme-set]')) sheet.close();
+    });
+};
+const openPalette = () => {
+    const page = (view) => ({
+        group: 'Pages',
+        icon: pageIcons[view],
+        label: names[view],
+        run: () => {
+            if (view === 'docker') views.docker?.setProject?.(null);
+            showView(view);
+        },
+    });
+    ui.openPalette([
+        ...Object.keys(names).filter((view) => ['servers', 'prefs'].includes(view) || connected()).map(page),
+        ...state.profiles.map((profile) => ({
+            group: 'Servers',
+            icon: 'server',
+            label: profile.name,
+            hint: `${profile.username}@${profile.host}`,
+            run: () => selectProfile(profile),
+        })),
+        ...Object.values(views).flatMap((view) => view.commands?.() ?? []),
+        { group: 'Actions', icon: 'plus', label: 'Add server', run: () => openProfileDialog() },
+        { group: 'Actions', icon: 'cloud', label: 'Vault sync', run: openSync },
+        ...['system', 'light', 'dark'].map((theme) => ({
+            group: 'Actions',
+            icon: { system: 'sun-moon', light: 'sun', dark: 'moon' }[theme],
+            label: `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`,
+            run: () => ui.setTheme(theme),
+        })),
+    ]);
+};
+const syncThemeControls = () => {
+    const theme = ui.getTheme();
+    $$('[data-theme-cycle]').forEach((button) => {
+        setIcon(button, { system: 'sun-moon', light: 'sun', dark: 'moon' }[theme]);
+        button.setAttribute('aria-label', `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`);
+    });
+    $$('[data-theme-set]').forEach((button) =>
+        button.setAttribute('aria-pressed', String(button.dataset.themeSet === theme)),
+    );
+};
+document.addEventListener('themechange', syncThemeControls);
+document.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.target.closest?.('.xterm')) {
+        event.preventDefault();
+        openPalette();
+    }
+    const target = event.target;
+    if (event.key === '/' && !target.closest?.('input, textarea, select, .xterm, .CodeMirror, dialog')) {
+        const filter = $$('[data-screen]:not([hidden]) [data-server-search], [data-screen]:not([hidden]) [data-docker-filter]').find((input) => input.offsetParent);
+        if (filter) {
+            event.preventDefault();
+            filter.focus();
+        }
+    }
+    if ((event.key === 'Enter' || event.key === ' ') && target.matches?.('.tr[tabindex]')) {
+        event.preventDefault();
+        target.click();
+    }
 });
 document.addEventListener('input', (event) => {
-    if (event.target.matches('[data-container-search]'))
-        renderInventory('docker');
+    if (event.target.matches('[data-server-search]')) render();
 });
 document.addEventListener('click', async (event) => {
+    const row = event.target.closest('[data-file-entry], [data-nginx-file]');
+    if (row && !event.target.closest('button')) {
+        if (row.dataset.nginxFile) await editFile('files.read', row.dataset.nginxFile, row);
+        else if (row.dataset.fileType === 'directory') browseDirectory(`${state.directory.replace(/\/$/, '')}/${row.dataset.fileEntry}`);
+        else editFile('files.read', `${state.directory.replace(/\/$/, '')}/${row.dataset.fileEntry}`, row);
+        return;
+    }
     const button = event.target.closest('button');
     if (!button) return;
     if (button.matches('[data-view]')) {
-        if (button.dataset.view === 'docker' && state.composeFilter) {
-            state.composeFilter = null;
-            $('[data-compose-filter-bar]').hidden = true;
-            renderInventory('docker');
-        }
+        if (button.dataset.view === 'docker') views.docker?.setProject?.(null);
         showView(button.dataset.view);
     }
+    if (button.matches('[data-home]')) showView(connected() ? 'host' : 'servers');
+    if (button.matches('[data-palette]')) openPalette();
+    if (button.matches('[data-server-switch]')) openServerSwitcher();
+    if (button.matches('[data-more]')) openMore();
+    if (button.matches('[data-fab]')) fabHandler?.();
+    if (button.matches('[data-appbar-actions]')) openPageActions();
+    if (button.matches('[data-theme-cycle]'))
+        ui.setTheme({ system: 'light', light: 'dark', dark: 'system' }[ui.getTheme()]);
+    if (button.matches('[data-theme-set]')) ui.setTheme(button.dataset.themeSet);
     if (button.matches('[data-terminal-modifier]')) {
         const modifier = button.dataset.terminalModifier;
         state.terminalModifiers[modifier] = !state.terminalModifiers[modifier];
@@ -981,100 +1496,56 @@ document.addEventListener('click', async (event) => {
         }
         activeTerminal().focus();
     }
+    if (button.matches('[data-terminal-tool]')) terminalTool(button.dataset.terminalTool);
+    if (button.matches('[data-terminal-text]')) {
+        activeTerminal().input(button.dataset.terminalText, true);
+        activeTerminal().focus();
+    }
     if (button.matches('[data-terminal-scroll]')) {
         activeTerminal().scrollPages(button.dataset.terminalScroll === 'up' ? -1 : 1);
     }
-    if (button.matches('[data-menu]')) {
-        button.setAttribute(
-            'aria-expanded',
-            String(document.body.classList.toggle('menu-open')),
-        );
-    }
-    if (button.matches('[data-add]') && state.view === 'overview') {
-        const form = $('[data-profile-form]');
-        form.reset();
-        form.elements.id.value = '';
-        syncAuthFields(form);
-        $('[data-dialog-title]').textContent = 'Add a server';
-        $('[data-profile-error]').textContent = '';
-        $('[data-profile-dialog]').showModal();
-    }
+    if (button.matches('[data-add]')) openProfileDialog();
     if (button.matches('[data-close]')) $('[data-profile-dialog]').close();
     if (button.matches('[data-refresh]'))
         refresh()
             .then(() => toast('Vault refreshed.'))
             .catch((error) => toast(error.message));
-    if (button.matches('[data-disconnect]') && canCloseFile()) clearHost();
-    if (button.matches('[data-resource-refresh]'))
-        loadInventory(button.closest('[data-screen]').dataset.screen);
-    const resourceItem = resourceItems.get(button);
-    if (resourceItem?.view === 'compose') {
-        state.composeFilter = resourceItem.item.name;
-        $('[data-compose-filter-label]').textContent = `Containers in ${resourceItem.item.name}`;
-        $('[data-compose-filter-bar]').hidden = false;
-        $('[data-container-search]').value = '';
-        $('[data-container-filter]').value = '';
+    if (button.matches('[data-disconnect]') && (await canCloseFile())) clearHost();
+    pageActs[button.dataset.pageAct]?.();
+    if (button.dataset.composeContainers != null) {
+        views.docker?.setProject?.(button.dataset.composeContainers);
         showView('docker');
-        renderInventory('docker');
     }
-    if (resourceItem?.view === 'vms') showVmDetails(resourceItem.item.name);
-    if (button.matches('[data-compose-back]')) {
-        state.composeFilter = null;
-        $('[data-compose-filter-bar]').hidden = true;
-        showView('compose');
-    }
-    if (button.matches('[data-vm-back]')) {
-        state.vmDetail = null;
-        $('[data-vm-details]').hidden = true;
-        $('[data-vm-inventory]').hidden = false;
-        loadInventory('vms');
-    }
-    if (button.matches('[data-vm-refresh]') && state.vmDetail) showVmDetails(state.vmDetail);
-    if (button.matches('[data-vm-reset]')) vmForceAction(button, 'vm.reset', 'Force reset');
-    if (button.matches('[data-vm-destroy]')) vmForceAction(button, 'vm.destroy', 'Force shutdown');
-    if (button.matches('[data-vm-console]') && state.vmDetail) {
-        openVmConsole(state.vmDetail);
-    }
+    if (button.dataset.vmDetails) showVmDetails(button.dataset.vmDetails);
+    if (button.dataset.vmConsole) openVmConsole(button.dataset.vmConsole);
+    if (button.dataset.nginxToggle) nginxToggle(button.dataset.nginxToggle, button.dataset.nginxEnable === 'true');
     if (button.matches('[data-terminal-shell]')) returnToShell();
     const resource = resourceActions.get(button);
     if (resource)
         runResourceAction(resource.view, resource.operation, resource.item);
-    if (button.matches('[data-operation]')) action(button);
-    if (button.matches('[data-file-path-edit]')) {
-        button.hidden = true;
-        $('[data-file-path-form]').hidden = false;
-        $('[data-file-path]').focus();
-        $('[data-file-path]').select();
-    }
+    if (button.matches('[data-operation="files.write"]')) editFile('files.write', state.filePath, button);
+    if (button.matches('[data-file-path-edit]')) setPathEditing($('[data-file-path-form]').hidden);
+    if (button.matches('[data-file-refresh]')) browseDirectory(state.directory);
+    if (button.matches('[data-file-new]')) openNewFile();
+    if (button.dataset.fileDir) browseDirectory(button.dataset.fileDir);
     if (button.matches('[data-file-undo]')) editor.undo();
     if (button.matches('[data-nginx-tab]')) {
         state.nginxTab = button.dataset.nginxTab;
         $$('[data-nginx-tab]').forEach((tab) => tab.setAttribute('aria-selected', String(tab === button)));
         loadNginx();
     }
-    if (button.matches('[data-nginx-file]')) {
-        await editFile('files.read', button.dataset.nginxFile, button);
-    }
     if (button.matches('[data-file-parent]')) {
         const parent = state.directory.replace(/\/[^/]+\/?$/, '') || '/';
         browseDirectory(parent);
     }
-    if (button.matches('[data-file-entry]')) {
-        const path = `${state.directory.replace(/\/$/, '')}/${button.dataset.fileEntry}`;
-        if (button.dataset.fileType === 'directory') browseDirectory(path);
-        else editFile('files.read', path, button);
-    }
     if (
         button.matches('[data-file-close]') &&
         !state.fileRequest &&
-        canCloseFile()
+        (await canCloseFile())
     )
         closeFile();
 
-    if (button.matches('[data-sync-settings]')) {
-        $('[data-login-error]').textContent = '';
-        $('[data-sync-dialog]').showModal();
-    }
+    if (button.matches('[data-sync-settings]')) openSync();
     if (button.matches('[data-sync-close]')) $('[data-sync-dialog]').close();
     if (button.matches('[data-logout]')) {
         try {
@@ -1083,50 +1554,20 @@ document.addEventListener('click', async (event) => {
             toast(error.message);
         }
     }
-    const card = button.closest('.server-card');
-    if (!card) return;
-    const profile = state.profiles.find((item) => item.id === card.dataset.id);
-    if (button.matches('.server-select')) {
-        if (!native) return needNative();
-        if (state.active !== profile.id) {
-            if (!canCloseFile()) return;
-            clearHost('', true);
-        } else if (state.socket?.expiresAt && state.socket.expiresAt <= Date.now()) {
-            clearHost();
-        }
-        state.active = profile.id;
-        if (connected()) openTerminal();
-        else connect();
-    }
-    if (button.matches('.server-edit')) {
-        const form = $('[data-profile-form]');
-        form.reset();
-        Object.entries(profile).forEach(([key, value]) => {
-            if (
-                form.elements[key] &&
-                key !== 'secret' &&
-                key !== 'passphrase'
-            ) {
-                if (form.elements[key].type === 'checkbox')
-                    form.elements[key].checked = Boolean(value);
-                else form.elements[key].value = value;
-            }
+    const act = button.dataset.serverAct;
+    const profile = act && state.profiles.find((item) => item.id === button.closest('.scard')?.dataset.id);
+    if (!profile) return;
+    if (act === 'open') selectProfile(profile);
+    if (['terminal', 'files', 'docker'].includes(act)) selectProfile(profile, act);
+    if (act === 'menu')
+        ui.openMenu({
+            title: profile.name,
+            icon: 'server',
+            items: [
+                { icon: 'pencil', label: 'Edit', onSelect: () => openProfileDialog(profile) },
+                { icon: 'trash-2', label: 'Remove', danger: true, onSelect: () => removeProfile(profile) },
+            ],
         });
-        syncAuthFields(form);
-        $('[data-dialog-title]').textContent = 'Edit server';
-        $('[data-profile-error]').textContent = '';
-        $('[data-profile-dialog]').showModal();
-    }
-    if (
-        button.matches('.server-delete') &&
-        confirm(`Delete ${profile.name} from your vault?`)
-    ) {
-        try {
-            await changeProfile(profile.id, null);
-        } catch (error) {
-            toast(error.message);
-        }
-    }
 });
 document.addEventListener('submit', async (event) => {
     const form = event.target;
@@ -1134,31 +1575,7 @@ document.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (form.matches('[data-file-path-form]')) {
         await browseDirectory($('[data-file-path]').value);
-        form.hidden = true;
-        $('[data-file-path-edit]').hidden = false;
         return;
-    }
-    if (form.matches('[data-file-create]')) {
-        const name = form.elements.name.value;
-        if (!state.directoryLoaded || state.directoryRequest)
-            return toast('Browse to a directory before creating a file.');
-        if (!name || name === '.' || name === '..' || /[/\r\n]/.test(name))
-            return toast('Enter a file name without slashes or line breaks.');
-        const directory = state.directory;
-        const socket = state.socket;
-        const path = `${directory.replace(/\/$/, '')}/${name}`;
-        if (
-            await editFile(
-                'files.create',
-                path,
-                $('button[type="submit"]', form),
-            )
-        ) {
-            if (state.socket !== socket) return;
-            form.reset();
-            if (state.directory === directory && !state.directoryRequest)
-                browseDirectory(directory);
-        }
     }
     if (form.matches('[data-login]')) {
         const button = $('button[type="submit"]', form);
@@ -1236,13 +1653,35 @@ $('[data-profile-dialog]').addEventListener('close', () =>
 );
 events.addEventListener('change', ({ detail }) => {
     applyProfiles(detail.profiles);
-    $('[data-sync-status]').textContent = detail.status;
+    $$('[data-sync-status]').forEach((node) => {
+        node.textContent = detail.status;
+    });
     $('[data-logout]').hidden = !detail.signedIn;
 });
 $('[data-sync-dialog]').addEventListener('close', () => {
     $('[data-login] input[name="password"]').value = '';
 });
 $('[data-native-download]').hidden = native;
+hydrateIcons();
+syncThemeControls();
+const ctx = {
+    operate: (body) => operate(selectedProfile(), body),
+    ui,
+    isConnected: connected,
+    runInTerminal: (command) => {
+        if (!connected()) return;
+        returnToShell(false);
+        showView('terminal');
+        sendTerminalInput(state.socket, { kind: 'text', input: `${command}\r` });
+        terminal?.focus();
+    },
+    setPageActions,
+    setFab,
+    go: showView,
+};
+views.host = mountHostView($('[data-view-root="host"]'), ctx);
+views.docker = mountDockerView($('[data-view-root="docker"]'), ctx);
+showView('servers');
 if (native) initializeUpdates(canCloseFile);
 initialize()
     .then((server) => {

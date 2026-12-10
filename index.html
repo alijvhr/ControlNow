@@ -6,7 +6,8 @@
             name="viewport"
             content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
         />
-        <meta name="theme-color" content="#111820" />
+        <meta name="theme-color" content="#f2f4f8" />
+        <meta name="color-scheme" content="light dark" />
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
         <link rel="apple-touch-icon" href="/icon-192.png" />
         <link rel="manifest" href="/manifest.webmanifest" />
@@ -14,186 +15,153 @@
     </head>
     <body id="controlnow">
         <div class="app" data-app>
-            <aside class="sidebar">
-                <a class="brand" href="#">
-                    <span class="brand-mark">
-                        C
-                        <span>.</span>
-                    </span>
-                    <span>
-                        ControlNow
-                        <small>SERVER CONTROL</small>
-                    </span>
+            <nav class="rail" aria-label="Main navigation">
+                <button class="logo" type="button" data-home aria-label="Home">C</button>
+                <button class="rb tip-r" type="button" data-palette aria-label="Search (Ctrl K)">
+                    <i data-icon="search"></i>
+                </button>
+                <span class="rsep"></span>
+                <button class="rb tip-r" type="button" data-view="host" aria-label="Overview" hidden>
+                    <i data-icon="gauge"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-view="servers" aria-label="Servers" aria-current="page">
+                    <i data-icon="server"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-view="docker" aria-label="Docker" hidden>
+                    <i data-icon="container"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-view="compose" aria-label="Compose" hidden>
+                    <i data-icon="layers"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-view="terminal" aria-label="Terminal" hidden>
+                    <i data-icon="square-terminal"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-view="files" aria-label="Files" hidden>
+                    <i data-icon="folder"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-view="vms" aria-label="Machines" hidden>
+                    <i data-icon="monitor"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-view="nginx" aria-label="Nginx" hidden>
+                    <i data-icon="globe"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-view="firewall" aria-label="Firewall" hidden>
+                    <i data-icon="shield"></i>
+                </button>
+                <span class="sp"></span>
+                <button class="rb tip-r" type="button" data-sync-settings aria-label="Vault sync">
+                    <i data-icon="cloud"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-app-updates="open" aria-label="App updates" hidden>
+                    <i data-icon="download"></i>
+                    <b class="bd dotonly"></b>
+                </button>
+                <a
+                    class="rb tip-r"
+                    data-native-download
+                    href="https://github.com/alijvhr/ControlNow/releases/latest"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Download app"
+                    hidden
+                >
+                    <i data-icon="download"></i>
                 </a>
-                <div class="sidebar-label">WORKSPACE</div>
-                <nav class="nav" aria-label="Main navigation">
-                    <button
-                        class="nav-item"
-                        data-view="overview"
-                        aria-current="page"
-                    >
-                        <span>◫</span>
-                        Servers
+                <button class="rb tip-r" type="button" data-theme-cycle aria-label="Theme: System">
+                    <i data-icon="sun-moon"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-view="prefs" aria-label="Settings">
+                    <i data-icon="settings"></i>
+                </button>
+            </nav>
+            <header class="tb">
+                <button class="srvbtn" type="button" data-server-switch title="Switch server">
+                    <span class="dot" data-server-dot></span>
+                    <b data-server-name>No server</b>
+                    <span class="dim mono" data-server-status></span>
+                    <i data-icon="chevrons-up-down"></i>
+                </button>
+                <span class="mono dim hide-md" data-server-address></span>
+                <span class="sp"></span>
+                <div class="pacts" data-page-actions></div>
+                <span class="vsep" data-actions-sep hidden></span>
+                <button class="ib" type="button" data-palette title="Search (Ctrl K)" aria-label="Search">
+                    <i data-icon="search"></i>
+                </button>
+                <button class="ib dng" type="button" data-disconnect title="Disconnect SSH" aria-label="Disconnect SSH" hidden>
+                    <i data-icon="unplug"></i>
+                </button>
+            </header>
+            <header class="appbar">
+                <div class="t">
+                    <b data-page-name>Servers</b>
+                    <button type="button" data-server-switch>
+                        <span class="dot" data-server-dot></span>
+                        <span data-server-name>No server</span>
+                        <i data-icon="chevron-down"></i>
                     </button>
-                    <button class="nav-item" data-view="terminal" hidden>
-                        <span>⌘</span>
-                        Terminal
-                    </button>
-                    <button class="nav-item" data-view="docker" hidden>
-                        <span>▣</span>
-                        Docker
-                    </button>
-                    <button class="nav-item" data-view="compose" hidden>
-                        <span>▣</span>Compose
-                    </button>
-                    <button class="nav-item" data-view="files" hidden>
-                        <span>▤</span>
-                        Files
-                    </button>
-                    <button class="nav-item" data-view="vms" hidden>
-                        <span>◇</span>
-                        Virtual machines
-                    </button>
-                    <button class="nav-item" data-view="nginx" hidden>
-                        <span>⇄</span>
-                        Nginx
-                    </button>
-                    <button class="nav-item" data-view="firewall" hidden>
-                        <span>⬡</span>
-                        Firewall
-                    </button>
-                </nav>
-                <div class="sidebar-bottom">
-                    <button class="logout" data-sync-settings>
-                        Vault sync
-                    </button>
-                    <button class="logout" data-app-updates="open" hidden>
-                        App updates
-                    </button>
-                    <a
-                        class="logout"
-                        data-native-download
-                        href="https://github.com/alijvhr/ControlNow/releases/latest"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        hidden
-                    >
-                        Download app
-                    </a>
                 </div>
-            </aside>
+                <button class="ib" type="button" data-palette aria-label="Search">
+                    <i data-icon="search"></i>
+                </button>
+                <button class="ib" type="button" data-theme-cycle aria-label="Theme: System">
+                    <i data-icon="sun-moon"></i>
+                </button>
+                <button class="ib" type="button" data-view="prefs" aria-label="Settings">
+                    <i data-icon="settings"></i>
+                </button>
+                <button class="ib" type="button" data-appbar-actions aria-label="Page actions" hidden>
+                    <i data-icon="ellipsis-vertical"></i>
+                </button>
+            </header>
             <main class="main">
-                <header class="topbar">
-                    <button
-                        class="menu-toggle"
-                        data-menu
-                        aria-expanded="false"
-                        aria-label="Toggle navigation"
-                    >
-                        ☰
-                    </button>
-                    <div class="breadcrumb">
-                        <span class="breadcrumb-label" data-workspace-name>WORKSPACE</span>
-                        <strong data-page-name>Servers</strong>
-                    </div>
-                    <div class="top-actions">
-                        <button
-                            class="icon-button server-home"
-                            data-view="overview"
-                            aria-label="Back to servers"
-                            title="Back to servers"
-                            aria-current="page"
-                        >←</button>
-                        <span class="connection">
-                            <i></i>
-                            <span data-sync-status role="status">
-                                Connecting
-                            </span>
-                        </span>
-                        <button class="icon-button" data-disconnect title="Disconnect SSH" aria-label="Disconnect SSH" hidden>⏻</button>
-                        <button
-                            class="icon-button"
-                            data-refresh
-                            title="Refresh"
-                            aria-label="Refresh"
-                        >
-                            ↻
-                        </button>
-                    </div>
-                </header>
                 <div class="content">
-                    <div class="page-heading">
-                        <div>
-                            <h1 data-title>Servers</h1>
+                    <section data-screen="servers">
+                        <div class="ph">
+                            <h2>Servers</h2>
+                            <span class="chip" data-server-count>0</span>
+                            <span class="sp"></span>
+                            <label class="search ph-search">
+                                <i data-icon="search"></i>
+                                <input type="search" data-server-search placeholder="Search servers" aria-label="Search servers" autocomplete="off" />
+                            </label>
                         </div>
-                        <button class="primary" data-add>
-                            ＋
-                            <span>Add server</span>
-                        </button>
-                    </div>
-                    <section data-screen="overview">
-                        <div class="summary">
-                            <article>
-                                <span class="summary-icon">▣</span>
-                                <div>
-                                    <small>TOTAL SERVERS</small>
-                                    <strong data-server-count>0</strong>
-                                </div>
-                            </article>
-                            <article>
-                                <span class="summary-icon green">⌁</span>
-                                <div>
-                                    <small>ACTIVE SERVER</small>
-                                    <strong data-active-name>None</strong>
-                                </div>
-                            </article>
-                        </div>
-                        <div class="section-heading">
-                            <div>
-                                <h2>Your servers</h2>
-                                <p>Select a server to connect over SSH.</p>
-                            </div>
-                        </div>
-                        <div class="server-connection">
-                            <p data-server-connection role="status"></p>
-                        </div>
-                        <div class="server-list" data-server-list></div>
-                        <div class="empty" data-empty>
-                            <div class="empty-icon">▣</div>
+                        <p class="status" data-server-connection role="status"></p>
+                        <div class="sgrid" data-server-list></div>
+                        <div class="card empty" data-empty>
+                            <i data-icon="server"></i>
                             <h3>No saved servers</h3>
                             <p>Add a server with its SSH address and login to start managing it.</p>
-                            <button class="primary" data-add>
-                                ＋
+                            <button class="btn pri" type="button" data-add>
+                                <i data-icon="plus"></i>
                                 <span>Add your first server</span>
                             </button>
                         </div>
                     </section>
-                    <section class="workspace" data-screen="terminal" hidden>
-                        <div class="panel-header">
-                            <div>
-                                <h2>Terminal</h2>
-                                <p>A secure shell for your selected server.</p>
-                            </div>
-                        </div>
-                        <div class="terminal-wrap">
-                            <div class="terminal-bar">
-                                <span>
-                                    <i></i>
-                                    <i></i>
-                                    <i></i>
-                                </span>
-                                <span data-terminal-label>
-                                    TERMINAL · DISCONNECTED
-                                </span>
+                    <section data-screen="host" data-view-root="host" hidden></section>
+                    <section class="tscreen" data-screen="terminal" hidden>
+                        <div class="term">
+                            <div class="term-tb">
+                                <span class="tlabel"><i data-icon="square-terminal"></i><span data-terminal-label>TERMINAL · DISCONNECTED</span></span>
+                                <span class="sp"></span>
+                                <button class="btn" type="button" data-terminal-shell hidden><i data-icon="arrow-left"></i><span>SSH shell</span></button>
+                                <button class="ib" type="button" data-terminal-tool="copy" title="Copy selection" aria-label="Copy selection"><i data-icon="copy"></i></button>
+                                <button class="ib" type="button" data-terminal-tool="paste" title="Paste" aria-label="Paste"><i data-icon="clipboard-paste"></i></button>
+                                <button class="ib hm" type="button" data-terminal-tool="smaller" title="Smaller text" aria-label="Smaller text"><i data-icon="a-arrow-down"></i></button>
+                                <button class="ib hm" type="button" data-terminal-tool="larger" title="Larger text" aria-label="Larger text"><i data-icon="a-arrow-up"></i></button>
+                                <button class="ib" type="button" data-terminal-tool="clear" title="Clear" aria-label="Clear"><i data-icon="eraser"></i></button>
                             </div>
                             <div data-terminal class="terminal"></div>
                             <div data-vm-terminal class="terminal" hidden></div>
-                            <button class="secondary" data-terminal-shell hidden>← Return to SSH shell</button>
-                            <div class="terminal-keys" aria-label="Terminal keys">
-                                <button type="button" data-terminal-modifier="ctrl" aria-pressed="false">Ctrl</button>
-                                <button type="button" data-terminal-modifier="alt" aria-pressed="false">Alt</button>
+                            <div class="xkeys" aria-label="Terminal keys">
                                 <button type="button" data-terminal-key="escape">Esc</button>
                                 <button type="button" data-terminal-key="tab">Tab</button>
+                                <button type="button" data-terminal-modifier="ctrl" aria-pressed="false">Ctrl</button>
+                                <button type="button" data-terminal-modifier="alt" aria-pressed="false">Alt</button>
+                                <button type="button" data-terminal-text="|">|</button>
+                                <button type="button" data-terminal-text="~">~</button>
+                                <button type="button" data-terminal-text="/">/</button>
+                                <button type="button" data-terminal-text="-">-</button>
                                 <button type="button" data-terminal-key="up" aria-label="Up arrow">↑</button>
                                 <button type="button" data-terminal-key="down" aria-label="Down arrow">↓</button>
                                 <button type="button" data-terminal-key="left" aria-label="Left arrow">←</button>
@@ -203,465 +171,336 @@
                             </div>
                         </div>
                     </section>
-                    <section class="workspace" data-screen="docker" hidden>
-                        <div class="panel-header">
-                            <div><h2>Containers</h2></div>
-                            <button class="secondary" data-resource-refresh>
-                                ↻ Refresh
-                            </button>
+                    <section data-screen="docker" data-view-root="docker" hidden></section>
+                    <section data-screen="compose" hidden>
+                        <div class="ph">
+                            <h2>Compose</h2>
+                            <span class="chip" data-resource-count>0</span>
                         </div>
-                        <div data-compose-filter-bar hidden>
-                            <button class="secondary" data-compose-back>← Back to Docker Compose</button>
-                            <p data-compose-filter-label></p>
-                        </div>
-                        <div class="action-row">
-                            <label>
-                                Search containers
-                                <input
-                                    data-container-search
-                                    type="search"
-                                    placeholder="Name, ID, or image"
-                                />
-                            </label>
-                            <label>
-                                Status
-                                <select data-container-filter>
-                                    <option value="">All statuses</option>
-                                </select>
-                            </label>
-                        </div>
-                        <p
-                            class="resource-message"
-                            data-resource-message
-                            role="status"
-                        ></p>
-                        <div class="resource-list" data-resource-list></div>
-                        <pre class="output" data-output="docker" hidden></pre>
+                        <p class="status" data-resource-message role="status"></p>
+                        <div class="cgrid" data-resource-list></div>
                     </section>
-                    <section class="workspace" data-screen="compose" hidden>
-                        <div class="panel-header">
-                            <div><h2>Docker Compose</h2></div>
-                            <button class="secondary" data-resource-refresh>
-                                ↻ Refresh
-                            </button>
-                        </div>
-                        <p
-                            class="resource-message"
-                            data-resource-message
-                            role="status"
-                        ></p>
-                        <div class="resource-list" data-resource-list></div>
-                        <pre class="output" data-output="compose" hidden></pre>
-                    </section>
-                    <section class="workspace" data-screen="files" hidden>
-                        <div class="panel-header file-browser-header">
-                            <div><h2>Files</h2></div>
-                        </div>
-                        <div class="file-path-bar">
-                            <button class="secondary" data-file-parent aria-label="Parent directory">↑</button>
-                            <button class="file-path-display" data-file-path-edit title="Edit path">/</button>
-                            <form data-file-path-form hidden>
-                                <input data-file-path value="/" aria-label="Directory path" />
-                                <button class="secondary" type="submit">Go</button>
-                            </form>
-                        </div>
-                        <div class="file-browser">
-                            <form class="action-row" data-file-create>
-                                <label>
-                                    New file
-                                    <input
-                                        name="name"
-                                        required
-                                        placeholder="File name"
-                                    />
-                                </label>
-                                <button class="secondary" type="submit">
-                                    Create file
+                    <section data-screen="files" hidden>
+                        <div class="card fcard">
+                            <div class="fbar">
+                                <button class="ib" type="button" data-file-parent title="Up one level" aria-label="Parent directory">
+                                    <i data-icon="arrow-up"></i>
                                 </button>
-                            </form>
-                            <div class="file-list" data-file-list>
-                                <p>Enter a path to browse files.</p>
+                                <nav class="crumbs" data-file-crumbs aria-label="Path"></nav>
+                                <form class="fpath" data-file-path-form hidden>
+                                    <input class="in" data-file-path value="/" aria-label="Directory path" />
+                                    <button class="btn" type="submit">Go</button>
+                                </form>
+                                <span class="sp"></span>
+                                <button class="ib" type="button" data-file-path-edit title="Edit path" aria-label="Edit path" aria-pressed="false">
+                                    <i data-icon="pencil"></i>
+                                </button>
+                                <button class="ib" type="button" data-file-refresh title="Refresh" aria-label="Refresh">
+                                    <i data-icon="refresh-cw"></i>
+                                </button>
+                                <button class="ib tbb" type="button" data-file-new title="New file" aria-label="New file">
+                                    <i data-icon="file-plus"></i>
+                                </button>
+                            </div>
+                            <div data-file-list>
+                                <p class="empty">Enter a path to browse files.</p>
                             </div>
                         </div>
                     </section>
                     <dialog class="file-editor" data-file-editor aria-labelledby="file-editor-name" hidden>
-                        <div class="panel-header">
+                        <div class="fe-h">
+                            <span class="hi"><i data-icon="file-code"></i></span>
                             <strong id="file-editor-name" data-file-name></strong>
-                            <div class="resource-actions editor-actions">
-                                <button class="secondary" data-file-close>Close</button>
-                                <button class="secondary" data-file-undo>Undo</button>
-                                <button class="primary" data-operation="files.write">Save</button>
-                            </div>
+                            <button class="ib" type="button" data-file-undo title="Undo" aria-label="Undo"><i data-icon="undo-2"></i></button>
+                            <button class="btn pri" type="button" data-operation="files.write"><i data-icon="save"></i><span>Save</span></button>
+                            <button class="ib" type="button" data-file-close title="Close" aria-label="Close"><i data-icon="x"></i></button>
                         </div>
                         <label class="editor-label">
                             <span class="sr-only">File editor</span>
                             <textarea data-file-content spellcheck="false"></textarea>
                         </label>
                     </dialog>
-                    <section class="workspace" data-screen="vms" hidden>
-                        <div class="panel-header">
-                            <div>
-                                <h2>Virtual machines</h2>
-                                <p>View and manage your virtual machines.</p>
-                            </div>
-                            <button class="secondary" data-resource-refresh>
-                                ↻ Refresh
-                            </button>
+                    <section data-screen="vms" hidden>
+                        <div class="ph">
+                            <h2>Machines</h2>
+                            <span class="chip" data-resource-count>0</span>
                         </div>
-                        <div data-vm-inventory>
-                            <p
-                                class="resource-message"
-                                data-resource-message
-                                role="status"
-                            ></p>
-                            <div class="resource-list" data-resource-list></div>
+                        <p class="status" data-resource-message role="status"></p>
+                        <div class="vgrid" data-resource-list></div>
+                    </section>
+                    <section data-screen="nginx" hidden>
+                        <div class="ph">
+                            <h2>Nginx</h2>
                         </div>
-                        <div data-vm-details hidden>
-                            <button class="secondary" data-vm-back>← Back to virtual machines</button>
-                            <h3 data-vm-name></h3>
-                            <div class="action-row">
-                                <button class="secondary" data-vm-refresh>↻ Refresh statistics</button>
-                                <button class="secondary" data-vm-console>Terminal</button>
-                                <button class="secondary" data-vm-reset>Force reset</button>
-                                <button class="secondary" data-vm-destroy>Force shutdown</button>
+                        <div class="g2" data-nginx-summary hidden></div>
+                        <div class="card">
+                            <div class="tabs" role="tablist" aria-label="Nginx configuration">
+                                <button type="button" role="tab" aria-selected="true" data-nginx-tab="sites"><i data-icon="globe"></i>Sites</button>
+                                <button type="button" role="tab" aria-selected="false" data-nginx-tab="templates"><i data-icon="file-code"></i>Templates</button>
                             </div>
-                            <pre class="output" data-vm-statistics role="status"></pre>
+                            <div data-nginx-list><p class="empty">Select a server to list configurations.</p></div>
                         </div>
                     </section>
-                    <section class="workspace" data-screen="nginx" hidden>
-                        <div class="panel-header">
-                            <div>
-                                <h2>Nginx</h2>
-                                <p>
-                                    Inspect configuration and manage the web
-                                    server.
-                                </p>
-                            </div>
-                            <button
-                                class="secondary"
-                                data-operation="nginx.list"
-                            >
-                                ↻ Refresh
-                            </button>
+                    <section data-screen="firewall" hidden>
+                        <div class="ph">
+                            <h2>Firewall</h2>
                         </div>
-                        <div class="action-row">
-                            <label>
-                                Site name
-                                <input
-                                    data-arg="name"
-                                    placeholder="Site name"
-                                />
-                            </label>
-                            <label>
-                                Domain
-                                <input
-                                    data-arg="domain"
-                                    placeholder="example.com"
-                                />
-                            </label>
-                            <button
-                                class="secondary"
-                                data-operation="nginx.list"
-                            >
-                                List sites
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="nginx.test"
-                            >
-                                Test configuration
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="nginx.reload"
-                            >
-                                Reload Nginx
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="nginx.enable"
-                            >
-                                Enable
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="nginx.disable"
-                            >
-                                Disable
-                            </button>
-                            <button
-                                class="secondary"
-                                data-operation="nginx.ssl"
-                            >
-                                Set up SSL
-                            </button>
+                        <p class="status" data-resource-message role="status"></p>
+                        <div class="g3" data-firewall-summary></div>
+                        <div class="g21">
+                            <section class="card">
+                                <div class="sec"><span class="lbl"><i data-icon="list-ordered"></i>Rules</span></div>
+                                <div data-resource-list></div>
+                            </section>
+                            <section class="card">
+                                <div class="sec"><span class="lbl"><i data-icon="radio"></i>Listening ports</span></div>
+                                <div data-firewall-listening></div>
+                            </section>
                         </div>
-                        <div class="nginx-tabs" role="tablist" aria-label="Nginx configuration">
-                            <button class="secondary" role="tab" aria-selected="true" data-nginx-tab="sites">Sites</button>
-                            <button class="secondary" role="tab" aria-selected="false" data-nginx-tab="templates">Templates</button>
-                        </div>
-                        <div class="file-list" data-nginx-list><p>Select a server to list configurations.</p></div>
-                        <pre class="output" data-output="nginx" hidden></pre>
                     </section>
-                    <section class="workspace" data-screen="firewall" hidden>
-                        <div class="panel-header">
-                            <div>
-                                <h2>Firewall</h2>
-                                <p>Inspect and manage firewall rules.</p>
-                            </div>
-                            <button class="secondary" data-resource-refresh>
-                                ↻ Refresh
-                            </button>
+                    <section data-screen="prefs" hidden>
+                        <div class="ph">
+                            <h2>Settings</h2>
                         </div>
-                        <div class="action-row">
-                            <label
-                                >Port<input
-                                    data-arg="port"
-                                    type="number"
-                                    min="1"
-                                    max="65535"
-                                    placeholder="443" /></label
-                            ><label
-                                >Protocol<select data-arg="protocol">
-                                    <option>tcp</option>
-                                    <option>udp</option>
-                                </select></label
-                            ><button
-                                class="secondary"
-                                data-operation="firewall.allow"
-                            >
-                                Allow
-                            </button>
+                        <div class="prefs">
+                            <section class="card">
+                                <div class="sec"><span class="lbl"><i data-icon="palette"></i>Appearance</span></div>
+                                <div class="prow">
+                                    <i data-icon="sun-moon"></i>
+                                    <div>Theme<small>System follows your device setting</small></div>
+                                    <div class="seg2 theme-seg">
+                                        <button type="button" data-theme-set="system" aria-pressed="false"><i data-icon="monitor-smartphone"></i><span>System</span></button>
+                                        <button type="button" data-theme-set="light" aria-pressed="false"><i data-icon="sun"></i><span>Light</span></button>
+                                        <button type="button" data-theme-set="dark" aria-pressed="false"><i data-icon="moon"></i><span>Dark</span></button>
+                                    </div>
+                                </div>
+                            </section>
+                            <section class="card">
+                                <div class="sec"><span class="lbl"><i data-icon="cloud"></i>Vault sync</span></div>
+                                <div class="prow">
+                                    <i data-icon="key-round"></i>
+                                    <div>Encrypted vault<small data-sync-status role="status">Connecting</small></div>
+                                    <button class="btn" type="button" data-sync-settings><i data-icon="settings-2"></i><span>Manage</span></button>
+                                </div>
+                            </section>
+                            <section class="card">
+                                <div class="sec"><span class="lbl"><i data-icon="download"></i>App updates</span></div>
+                                <div class="prow">
+                                    <i data-icon="package"></i>
+                                    <div>ControlNow<small data-update-version>Web version, always up to date</small></div>
+                                    <button class="btn pri" type="button" data-app-updates="open" hidden><i data-icon="download"></i><span>Updates</span></button>
+                                </div>
+                                <div class="prow">
+                                    <i data-icon="external-link"></i>
+                                    <div>Downloads<small>Linux, Windows, Android and PWA</small></div>
+                                    <a class="btn" href="https://github.com/alijvhr/ControlNow/releases/latest" target="_blank" rel="noopener noreferrer"><span>Releases</span></a>
+                                </div>
+                            </section>
+                            <section class="card">
+                                <div class="sec"><span class="lbl"><i data-icon="keyboard"></i>Shortcuts</span></div>
+                                <div class="prow"><div>Search everything</div><span class="kbd">Ctrl K</span></div>
+                                <div class="prow"><div>Focus filter</div><span class="kbd">/</span></div>
+                                <div class="prow"><div>Close popup</div><span class="kbd">Esc</span></div>
+                            </section>
                         </div>
-                        <p
-                            class="resource-message"
-                            data-resource-message
-                            role="status"
-                        ></p>
-                        <div class="resource-list" data-resource-list></div>
                     </section>
                 </div>
             </main>
+            <button class="fab" type="button" data-fab hidden></button>
+            <nav class="bnav" aria-label="Main navigation" hidden>
+                <button type="button" data-view="host" aria-label="Overview">
+                    <span><i data-icon="gauge"></i></span>
+                    Overview
+                </button>
+                <button type="button" data-view="docker">
+                    <span><i data-icon="container"></i></span>
+                    Docker
+                </button>
+                <button type="button" data-view="terminal">
+                    <span><i data-icon="square-terminal"></i></span>
+                    Terminal
+                </button>
+                <button type="button" data-view="files">
+                    <span><i data-icon="folder"></i></span>
+                    Files
+                </button>
+                <button type="button" data-more>
+                    <span><i data-icon="layout-grid"></i></span>
+                    More
+                </button>
+            </nav>
         </div>
-        <dialog data-update-dialog aria-labelledby="update-title">
-            <div class="dialog-header">
+        <dialog class="dlg sm" data-update-dialog aria-labelledby="update-title">
+            <span class="grab"></span>
+            <div class="dlg-h">
+                <span class="hi"><i data-icon="download"></i></span>
                 <div>
-                    <h2 id="update-title">App updates</h2>
-                    <p data-update-version></p>
+                    <b id="update-title">App updates</b>
+                    <small data-update-version></small>
                 </div>
-                <button class="icon-button" type="button" data-app-updates="close" aria-label="Close">
-                    ×
+                <button class="ib" type="button" data-app-updates="close" aria-label="Close">
+                    <i data-icon="x"></i>
                 </button>
             </div>
-            <p data-update-status role="status"></p>
-            <div class="dialog-actions">
-                <button class="primary" data-app-updates="run">Check for updates</button>
+            <div class="dlg-b">
+                <p data-update-status role="status"></p>
+            </div>
+            <div class="dlg-f">
+                <button class="btn pri" type="button" data-app-updates="run">Check for updates</button>
             </div>
         </dialog>
-        <dialog data-sync-dialog aria-labelledby="vault-sync-title">
-            <div class="dialog-header">
+        <dialog class="dlg sm" data-sync-dialog aria-labelledby="vault-sync-title">
+            <span class="grab"></span>
+            <div class="dlg-h">
+                <span class="hi"><i data-icon="cloud"></i></span>
                 <div>
-                    <h2 id="vault-sync-title">Vault sync</h2>
-                    <p>
-                        Sign in to share your saved SSH profiles across devices.
-                    </p>
+                    <b id="vault-sync-title">Vault sync</b>
+                    <small data-sync-status role="status">Connecting</small>
                 </div>
-                <button
-                    class="icon-button"
-                    type="button"
-                    data-sync-close
-                    aria-label="Close"
-                >
-                    ×
+                <button class="ib" type="button" data-sync-close aria-label="Close">
+                    <i data-icon="x"></i>
                 </button>
             </div>
             <form data-login>
-                <label>
-                    Sync server
-                    <input
-                        name="server"
-                        type="url"
-                        required
-                        placeholder="https://sync.example.com"
-                    />
-                </label>
-                <label>
-                    Vault password
-                    <input
-                        name="password"
-                        type="password"
-                        autocomplete="current-password"
-                        required
-                    />
-                </label>
-                <p class="error" data-login-error role="alert"></p>
-                <div class="dialog-actions">
-                    <button class="secondary" type="button" data-logout hidden>
-                        Turn off sync
+                <div class="dlg-b">
+                    <p class="dim">Sign in to share your saved SSH profiles across devices.</p>
+                    <label class="fld">
+                        <span>Sync server</span>
+                        <input class="in" name="server" type="url" required placeholder="https://sync.example.com" />
+                    </label>
+                    <label class="fld">
+                        <span>Vault password</span>
+                        <input class="in" name="password" type="password" autocomplete="current-password" required />
+                    </label>
+                    <p class="error" data-login-error role="alert"></p>
+                </div>
+                <div class="dlg-f">
+                    <button class="btn" type="button" data-refresh>
+                        <i data-icon="refresh-cw"></i>
+                        <span>Refresh vault</span>
                     </button>
-                    <button class="primary" type="submit">Sign in</button>
+                    <button class="btn dng" type="button" data-logout hidden>Turn off sync</button>
+                    <button class="btn pri" type="submit">Sign in</button>
                 </div>
             </form>
         </dialog>
-        <dialog data-profile-dialog>
+        <dialog class="dlg lg" data-profile-dialog data-keep-open aria-labelledby="profile-title">
             <form data-profile-form>
-                <div class="dialog-header">
+                <span class="grab"></span>
+                <div class="dlg-h">
+                    <span class="hi"><i data-icon="server"></i></span>
                     <div>
-                        <div class="eyebrow">
-                            <span></span>
-                            SERVER VAULT
-                        </div>
-                        <h2 data-dialog-title>Add a server</h2>
-                        <p>Connection details are stored securely.</p>
+                        <b id="profile-title" data-dialog-title>Add a server</b>
+                        <small>Connection details are stored securely.</small>
                     </div>
-                    <button
-                        type="button"
-                        class="icon-button"
-                        data-close
-                        aria-label="Close"
-                    >
-                        ×
+                    <button class="ib" type="button" data-close aria-label="Close">
+                        <i data-icon="x"></i>
                     </button>
                 </div>
-                <input type="hidden" name="id" />
-                <div class="form-grid">
-                    <label>
-                        Server name
-                        <input
-                            name="name"
-                            required
-                            placeholder="Production server"
-                        />
-                    </label>
-                    <label>
-                        Host
-                        <input name="host" required placeholder="192.168.1.1" />
-                    </label>
-                    <label>
-                        SSH port
-                        <input
-                            name="port"
-                            type="number"
-                            min="1"
-                            max="65535"
-                            value="22"
-                            required
-                        />
-                    </label>
-                    <label>
-                        Username
-                        <input name="username" required placeholder="root" />
-                    </label>
-                    <label>
-                        Authentication
-                        <select name="auth">
-                            <option value="password">Password</option>
-                            <option value="key">Private key</option>
-                        </select>
-                    </label>
-                    <label data-password-field>
-                        SSH password
-                        <input
-                            name="secret"
-                            type="password"
-                            autocomplete="new-password"
-                        />
-                    </label>
-                    <label class="wide" data-key-field hidden>
-                        SSH private key
-                        <span class="muted">(optional; new profiles use local keys when blank)</span>
-                        <textarea
-                            name="privateKey"
-                            rows="3"
-                            autocomplete="off"
-                        ></textarea>
-                    </label>
-                    <label class="wide" data-key-field hidden>
-                        Key passphrase
-                        <span class="muted">(optional; blank keeps existing)</span>
-                        <input
-                            name="passphrase"
-                            type="password"
-                            autocomplete="new-password"
-                        />
-                    </label>
-                    <label class="check wide" data-key-field hidden>
-                        <input name="clearPassphrase" type="checkbox" />
-                        Clear saved key passphrase
-                    </label>
-                    <label class="check wide" data-use-local-keys hidden>
-                        <input name="useLocalKeys" type="checkbox" />
-                        Use local SSH keys instead of the saved key
-                    </label>
-                    <label class="wide">
-                        Host key fingerprint
-                        <span class="muted">(optional; confirm on first connection)</span>
-                        <input
-                            name="fingerprint"
-                            placeholder="SHA256:..."
-                        />
-                    </label>
-                    <label class="check wide">
-                        <input name="persistent" type="checkbox" />
-                        Keep shell in tmux
-                        <span class="muted">(remote tmux required)</span>
-                    </label>
+                <div class="dlg-b">
+                    <input type="hidden" name="id" />
+                    <div class="form-grid">
+                        <label class="fld">
+                            <span>Server name</span>
+                            <input class="in" name="name" required placeholder="Production server" />
+                        </label>
+                        <label class="fld">
+                            <span>Host</span>
+                            <input class="in" name="host" required placeholder="192.168.1.1" />
+                        </label>
+                        <label class="fld">
+                            <span>SSH port</span>
+                            <input class="in" name="port" type="number" min="1" max="65535" value="22" required />
+                        </label>
+                        <label class="fld">
+                            <span>Username</span>
+                            <input class="in" name="username" required placeholder="root" />
+                        </label>
+                        <label class="fld">
+                            <span>Authentication</span>
+                            <select class="in" name="auth">
+                                <option value="password">Password</option>
+                                <option value="key">Private key</option>
+                            </select>
+                        </label>
+                        <label class="fld" data-password-field>
+                            <span>SSH password</span>
+                            <input class="in" name="secret" type="password" autocomplete="new-password" />
+                        </label>
+                        <label class="fld wide" data-key-field hidden>
+                            <span>SSH private key <em>(optional; new profiles use local keys when blank)</em></span>
+                            <textarea class="in" name="privateKey" rows="3" autocomplete="off"></textarea>
+                        </label>
+                        <label class="fld wide" data-key-field hidden>
+                            <span>Key passphrase <em>(optional; blank keeps existing)</em></span>
+                            <input class="in" name="passphrase" type="password" autocomplete="new-password" />
+                        </label>
+                        <label class="chk wide" data-key-field hidden>
+                            <input name="clearPassphrase" type="checkbox" />
+                            Clear saved key passphrase
+                        </label>
+                        <label class="chk wide" data-use-local-keys hidden>
+                            <input name="useLocalKeys" type="checkbox" />
+                            Use local SSH keys instead of the saved key
+                        </label>
+                        <label class="fld wide">
+                            <span>Host key fingerprint <em>(optional; confirm on first connection)</em></span>
+                            <input class="in" name="fingerprint" placeholder="SHA256:..." />
+                        </label>
+                        <label class="chk wide">
+                            <input name="persistent" type="checkbox" />
+                            Keep shell in tmux
+                            <em>(remote tmux required)</em>
+                        </label>
+                    </div>
+                    <p class="error" data-profile-error role="alert"></p>
                 </div>
-                <p class="error" data-profile-error role="alert"></p>
-                <div class="dialog-actions">
-                    <button type="button" class="secondary" data-close>
-                        Cancel
-                    </button>
-                    <button class="primary" type="submit">Save server</button>
+                <div class="dlg-f">
+                    <button type="button" class="btn" data-close>Cancel</button>
+                    <button class="btn pri" type="submit">Save server</button>
                 </div>
             </form>
         </dialog>
-        <dialog data-host-trust aria-labelledby="host-trust-title">
+        <dialog class="dlg sm" data-host-trust aria-labelledby="host-trust-title">
             <form method="dialog">
-                <h2 id="host-trust-title">Trust this SSH host key?</h2>
-                <p data-trust-host></p>
-                <p><code data-trust-fingerprint></code></p>
-                <p>Compare this fingerprint with one from your server administrator before trusting the key.</p>
-                <div class="dialog-actions">
-                    <button class="secondary" value="cancel" autofocus>Cancel</button>
-                    <button class="primary" value="trust">Trust and connect</button>
+                <span class="grab"></span>
+                <div class="dlg-h">
+                    <span class="hi"><i data-icon="fingerprint"></i></span>
+                    <div><b id="host-trust-title">Trust this SSH host key?</b></div>
+                </div>
+                <div class="dlg-b">
+                    <p data-trust-host></p>
+                    <p><code data-trust-fingerprint></code></p>
+                    <p class="dim">Compare this fingerprint with one from your server administrator before trusting the key.</p>
+                </div>
+                <div class="dlg-f">
+                    <button class="btn" value="cancel" autofocus>Cancel</button>
+                    <button class="btn pri" value="trust">Trust and connect</button>
                 </div>
             </form>
         </dialog>
-        <template data-resource-template>
-            <article class="resource-row">
-                <div class="resource-info">
-                    <strong data-resource-name></strong>
-                    <small data-resource-detail></small>
-                </div>
-                <span class="resource-status" data-resource-status></span>
-                <div class="resource-actions" data-resource-actions></div>
-            </article>
-        </template>
         <template data-server-template>
-            <article class="server-card">
-                <button class="server-select">
-                    <span class="server-icon">▣</span>
-                    <span class="server-details">
-                        <strong></strong>
-                        <small></small>
-                    </span>
-                    <span class="server-badge">SELECT SERVER</span>
-                </button>
-                <button
-                    class="icon-button server-edit"
-                    title="Edit server"
-                    aria-label="Edit server"
-                >
-                    ✎
-                </button>
-                <button
-                    class="icon-button server-delete"
-                    title="Delete server"
-                    aria-label="Delete server"
-                >
-                    ×
-                </button>
+            <article class="card scard">
+                <div class="h">
+                    <span class="dot" data-card-dot></span>
+                    <b data-card-name></b>
+                    <span class="sp"></span>
+                    <span class="pill" data-server-badge></span>
+                    <button class="ib sm" type="button" data-server-act="menu" title="More" aria-label="More">
+                        <i data-icon="ellipsis-vertical"></i>
+                    </button>
+                </div>
+                <div class="addr" data-server-addr></div>
+                <div class="chips">
+                    <span class="chip" data-server-auth></span>
+                    <span class="chip" data-server-tmux hidden><i data-icon="shell"></i>tmux</span>
+                </div>
+                <div class="ft">
+                    <button class="btn pri" type="button" data-server-act="open"><i data-icon="plug"></i><span data-server-open>Connect</span></button>
+                    <button class="ib bx" type="button" data-server-act="terminal" title="Terminal" aria-label="Terminal"><i data-icon="square-terminal"></i></button>
+                    <button class="ib bx" type="button" data-server-act="files" title="Files" aria-label="Files"><i data-icon="folder"></i></button>
+                    <button class="ib bx" type="button" data-server-act="docker" title="Docker" aria-label="Docker"><i data-icon="container"></i></button>
+                </div>
             </article>
         </template>
         <div class="toast" data-toast role="status" hidden></div>

@@ -11,14 +11,18 @@ export const initializeUpdates = async (canCloseFile) => {
     if (!version) return;
 
     const dialog = document.querySelector('[data-update-dialog]');
-    const open = document.querySelector('[data-app-updates="open"]');
+    const opens = document.querySelectorAll('[data-app-updates="open"]');
     const close = dialog.querySelector('[data-app-updates="close"]');
     const run = dialog.querySelector('[data-app-updates="run"]');
     const status = dialog.querySelector('[data-update-status]');
     let update = null;
 
-    dialog.querySelector('[data-update-version]').textContent = `Installed version ${version}`;
-    open.hidden = false;
+    document.querySelectorAll('[data-update-version]').forEach((node) => {
+        node.textContent = `Installed version ${version}`;
+    });
+    opens.forEach((open) => {
+        open.hidden = false;
+    });
     dialog.addEventListener('cancel', (event) => {
         if (run.disabled) event.preventDefault();
     });
@@ -27,7 +31,8 @@ export const initializeUpdates = async (canCloseFile) => {
         const action = event.target.closest('button[data-app-updates]')?.dataset.appUpdates;
         if (action === 'open') dialog.showModal();
         if (action === 'close') dialog.close();
-        if (action !== 'run' || run.disabled || (update && !canCloseFile())) return;
+        if (action !== 'run' || run.disabled) return;
+        if (update && !(await canCloseFile())) return;
 
         run.disabled = close.disabled = true;
         const installing = Boolean(update);
