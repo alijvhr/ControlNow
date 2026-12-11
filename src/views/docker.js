@@ -12,8 +12,13 @@ const HISTORY = 60;
 const MASK = '••••••••';
 const VERBS = { start: 'Started', stop: 'Stopped', restart: 'Restarted', pause: 'Paused', unpause: 'Unpaused' };
 const BUILTIN_NETWORKS = new Set(['bridge', 'host', 'none']);
+const cpuLimitText = (limit) => limit ? `${Number(limit.toFixed(3))} CPU${limit === 1 ? '' : 's'}` : '';
+const cpuReading = (stats) => [
+    fmtPercent(stats?.cpu, 2),
+    ...(stats?.cpuLimit ? [el('span', { class: 'dim', text: ` · ${cpuLimitText(stats.cpuLimit)}` })] : []),
+];
 const CT_COLS = [
-    { w: '10px' }, { label: 'Name', w: 'minmax(170px,1.6fr)', icon: 'box' }, { label: 'CPU', w: '92px', icon: 'cpu' }, { label: 'Memory', w: '112px', icon: 'memory-stick' },
+    { w: '10px' }, { label: 'Name', w: 'minmax(170px,1.6fr)', icon: 'box' }, { label: 'CPU', w: '120px', icon: 'cpu' }, { label: 'Memory', w: '112px', icon: 'memory-stick' },
     { label: 'PIDs', w: '44px', icon: 'list' }, { label: 'Net I/O', w: '100px', icon: 'cloud' }, { label: 'Ports', w: 'minmax(100px,1fr)', icon: 'plug' }, { w: '112px' },
 ];
 const IMG_COLS = [
@@ -141,8 +146,8 @@ export const mountDockerView = (root, ctx) => {
         r.name.textContent = c.name;
         r.image.textContent = c.image;
         r.image.title = c.image;
-        r.cpuTxt.textContent = s ? fmtPercent(s.cpu, 2) : '—';
-        r.cpuBar.set(s ? s.cpu : 0);
+        r.cpuTxt.replaceChildren(...cpuReading(s));
+        r.cpuBar.set(s?.cpu ?? 0);
         r.memTxt.replaceChildren(s ? fmtBytes(s.memoryUsed) : '—', el('span', { class: 'dim', text: s ? ` / ${fmtBytes(s.memoryLimit)}` : '' }));
         r.memBar.set(s ? s.memoryPercent : 0, 'var(--accent)');
         r.pids.textContent = s ? String(s.pids) : '—';
@@ -189,7 +194,7 @@ export const mountDockerView = (root, ctx) => {
         return el('article', { class: 'dcard', 'data-docker-act': 'select', 'data-id': c.id },
             el('div', { class: 'dc-h' }, el('div', { class: 'dc-t' }, el('b', { text: c.name }), project), pill(tone, stateLabel(c)), ib('ellipsis-vertical', 'More', { 'data-docker-act': 'menu', 'data-id': c.id })),
             kv([['fingerprint', '', c.shortId ?? c.id.slice(0, 12)], ['package', '', c.image], ['terminal', '', c.command], ['clock', '', c.statusText], ['plug', '', dedupePorts(c.ports).map(portLabel).join(', ') || '—']]),
-            el('div', { class: 'stats4' }, statCell('gauge', 'CPU', s ? fmtPercent(s.cpu, 2) : '—'), statCell('memory-stick', 'Memory', s ? fmtPercent(s.memoryPercent, 1) : '—'), statCell('cloud', 'Network', ...net), statCell('list', 'PIDs', s ? String(s.pids) : '—')));
+            el('div', { class: 'stats4' }, statCell('gauge', 'CPU', ...cpuReading(s)), statCell('memory-stick', 'Memory', s ? fmtPercent(s.memoryPercent, 1) : '—'), statCell('cloud', 'Network', ...net), statCell('list', 'PIDs', s ? String(s.pids) : '—')));
     };
 
     /* ---- toolbar ---- */
@@ -277,8 +282,8 @@ export const mountDockerView = (root, ctx) => {
         if (!s || !h) return [empty('circle-stop', c.state === 'running' ? 'Waiting for stats…' : 'Container is not running')];
         const netTop = Math.max(peak(h.net), 1024) * 1.2;
         return [
-            el('div', { class: 'stats4' }, statCell('gauge', 'CPU', fmtPercent(s.cpu, 2)), statCell('memory-stick', 'Memory', fmtBytes(s.memoryUsed)), statCell('cloud', 'Net', fmtBytes(s.networkRx + s.networkTx)), statCell('list', 'PIDs', String(s.pids))),
-            chart('cpu', 'CPU', fmtPercent(s.cpu, 2), area([{ values: h.cpu, color: 'var(--accent)' }], { max: Math.max(10, peak(h.cpu) * 1.3), avg: mean(h.cpu), h: 70, points: HISTORY })),
+            el('div', { class: 'stats4' }, statCell('gauge', 'CPU', ...cpuReading(s)), statCell('memory-stick', 'Memory', fmtBytes(s.memoryUsed)), statCell('cloud', 'Net', fmtBytes(s.networkRx + s.networkTx)), statCell('list', 'PIDs', String(s.pids))),
+            chart('cpu', 'CPU', [fmtPercent(s.cpu, 2), cpuLimitText(s.cpuLimit)].filter(Boolean).join(' · '), area([{ values: h.cpu, color: 'var(--accent)' }], { max: 100, avg: mean(h.cpu), h: 70, points: HISTORY })),
             chart('memory-stick', 'Memory', `${fmtBytes(s.memoryUsed)} / ${fmtBytes(s.memoryLimit)}`, area([{ values: h.mem, color: 'var(--violet)' }], { max: 100, h: 70, points: HISTORY })),
             chart('arrow-down-up', 'Network', `↓ ${fmtRate(h.rx)} · ↑ ${fmtRate(h.tx)}`, area([{ values: h.net, color: 'var(--cyan)' }], { max: netTop, h: 70, points: HISTORY })),
             kv([['hard-drive', 'Block I/O', `${fmtBytes(s.blockRead)} / ${fmtBytes(s.blockWrite)}`], ['heart-pulse', 'Status', c.statusText]]),

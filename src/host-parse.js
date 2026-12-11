@@ -168,8 +168,32 @@ export const parseContainers = (output) =>
             };
         });
 
-export const parseStats = (output) => ({
-    items: rows(output).flatMap((line) => {
+const cpusetSize = (value) => {
+    if (!/^[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*$/.test(value)) return 0;
+    const ranges = value.split(',').map((part) => {
+        const [start, end = start] = part.split('-').map(Number);
+        return [start, end];
+    }).sort(([a], [b]) => a - b);
+    let size = 0;
+    let last = -1;
+    for (const [start, end] of ranges) {
+        if (end < start) return 0;
+        size += Math.max(0, end - Math.max(start, last + 1) + 1);
+        last = Math.max(last, end);
+    }
+    return size;
+};
+
+export const parseStats = (output) => {
+    const [stats, host = '', limits = ''] = String(output ?? '').split(/^@@(?:cpus|limits)$/m);
+    const hostCpus = num(host.trim());
+    const cpuLimits = new Map(rows(limits).filter(Boolean).map((line) => {
+        const [id, nano, quota, period, cpuset = ''] = line.split('\t');
+        const caps = [hostCpus, num(nano) / 1e9, num(quota) / (num(period) || 100000), cpusetSize(cpuset)];
+        const activeCaps = caps.filter((n) => n > 0);
+        return [id, activeCaps.length ? Math.min(...activeCaps) : null];
+    }));
+    return { items: rows(stats).flatMap((line) => {
         let row;
         try {
             row = JSON.parse(line);
@@ -180,9 +204,11 @@ export const parseStats = (output) => ({
         const [memoryUsed, memoryLimit] = pair(row.MemUsage);
         const [networkRx, networkTx] = pair(row.NetIO);
         const [blockRead, blockWrite] = pair(row.BlockIO);
+        const cpuLimit = cpuLimits.get(row.ID) ?? null;
         return [{
             id: row.ID,
-            cpu: percent(row.CPUPerc),
+            cpu: cpuLimit ? percent(row.CPUPerc) / cpuLimit : null,
+            cpuLimit,
             memoryUsed: memoryUsed ?? 0,
             memoryLimit: memoryLimit ?? 0,
             memoryPercent: percent(row.MemPerc),
@@ -192,8 +218,8 @@ export const parseStats = (output) => ({
             blockWrite: blockWrite ?? 0,
             pids: num(row.PIDs),
         }];
-    }),
-});
+    }) };
+};
 
 export const parseInspect = (output) => {
     const c = JSON.parse(output)?.[0];
@@ -287,26 +313,30 @@ export const parseNetworks = (output) => ({
     }),
 });
 
-/* ss -tulpnH */
-export const parseListening = (output) => ({
-    items: rows(output).flatMap((line) => {
+/* ss -tulpnH can repeat a socket across workers and list multiple owners on one line. */
+export const parseListening = (output) => {
+    const sockets = new Map();
+    for (const line of rows(output)) {
         const cols = line.trim().split(/\s+/);
         const protocol = cols[0];
-        if (!['tcp', 'udp'].includes(protocol) || cols.length < 5) return [];
+        if (!['tcp', 'udp'].includes(protocol) || cols.length < 5) continue;
         const local = cols[4];
         const at = local.lastIndexOf(':');
         const port = Number(local.slice(at + 1));
-        if (at < 0 || !Number.isInteger(port)) return [];
-        const proc = line.match(/\("([^"]*)",pid=(\d+)/);
-        return [{
-            protocol,
-            address: local.slice(0, at).replace(/^\[|\]$/g, ''),
-            port,
-            process: proc?.[1] ?? null,
-            pid: proc ? Number(proc[2]) : null,
-        }];
-    }),
-});
+        if (at < 0 || !Number.isInteger(port)) continue;
+        const address = local.slice(0, at).replace(/^\[|\]$/g, '');
+        const owners = Array.from(line.matchAll(/\("((?:[^"\\]|\\.)*)",pid=(\d+)/g));
+        for (const [, process = null, pid] of owners.length ? owners : [[]]) {
+            const key = JSON.stringify([address, port, protocol, process]);
+            if (!sockets.has(key)) sockets.set(key, { protocol, address, port, process, pids: new Set() });
+            if (pid) sockets.get(key).pids.add(Number(pid));
+        }
+    }
+    return { items: [...sockets.values()].map((socket) => ({
+        ...socket,
+        pids: [...socket.pids].sort((a, b) => a - b),
+    })) };
+};
 
 /* Compose normalises the project name from the directory name. */
 export const composeSummary = (directory, states) => {

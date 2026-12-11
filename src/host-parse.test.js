@@ -142,13 +142,33 @@ test('parseContainers reads the tab separated format', () => {
 
 test('parseStats parses docker stats json lines', () => {
     const row = { ID: sha, CPUPerc: '1.50%', MemUsage: '310MiB / 1GiB', MemPerc: '30.27%', NetIO: '12.1MB / 7.62kB', BlockIO: '0B / 4.1kB', PIDs: '7' };
-    const { items } = parseStats(`${JSON.stringify(row)}\nnot json\n{}\n`);
+    const { items } = parseStats(`${JSON.stringify(row)}\nnot json\n{}\n@@cpus\n24\n@@limits\n${sha}\t1000000000\t0\t0\t`);
     assert.deepEqual(items, [{
-        id: sha, cpu: 1.5, memoryUsed: 310 * 1024 ** 2, memoryLimit: 1024 ** 3, memoryPercent: 30.27,
+        id: sha, cpu: 1.5, cpuLimit: 1, memoryUsed: 310 * 1024 ** 2, memoryLimit: 1024 ** 3, memoryPercent: 30.27,
         networkRx: 12100000, networkTx: 7620, blockRead: 0, blockWrite: 4100, pids: 7,
     }]);
     assert.deepEqual(parseStats('').items, []);
     assert.equal(parseStats(JSON.stringify({ ID: 'x', MemUsage: '--', PIDs: '--' })).items[0].memoryUsed, 0);
+});
+
+test('parseStats normalizes Docker CPU usage against the tightest CPU limit', () => {
+    const stats = [
+        { ID: 'quota', CPUPerc: '150%' },
+        { ID: 'unlimited', CPUPerc: '400%' },
+        { ID: 'cpuset', CPUPerc: '240%' },
+        { ID: 'fractional', CPUPerc: '17.5%' },
+        { ID: 'unknown', CPUPerc: '25%' },
+    ].map((row) => JSON.stringify(row));
+    const { items } = parseStats([
+        ...stats, '@@cpus', '24', '@@limits',
+        'quota\t0\t200000\t100000\t0-3',
+        'unlimited\t0\t0\t0\t',
+        'cpuset\t8000000000\t0\t0\t1,4-6,6',
+        'fractional\t250000000\t0\t0\t',
+    ].join('\n'));
+    assert.deepEqual(items.map((item) => [item.cpu, item.cpuLimit]), [
+        [75, 2], [400 / 24, 24], [60, 4], [70, 0.25], [null, null],
+    ]);
 });
 
 test('parseInspect maps the container JSON', () => {
@@ -216,11 +236,24 @@ test('parseListening handles IPv6, wildcard and missing process info', () => {
     ].join('\n');
     const { items } = parseListening(out);
     assert.equal(items.length, 4);
-    assert.deepEqual(items[0], { protocol: 'tcp', address: '0.0.0.0', port: 22, process: 'sshd', pid: 801 });
-    assert.deepEqual(items[1], { protocol: 'tcp', address: '::', port: 22, process: null, pid: null });
+    assert.deepEqual(items[0], { protocol: 'tcp', address: '0.0.0.0', port: 22, process: 'sshd', pids: [801] });
+    assert.deepEqual(items[1], { protocol: 'tcp', address: '::', port: 22, process: null, pids: [] });
     assert.equal(items[2].address, '127.0.0.53%lo');
     assert.equal(items[3].address, '*');
     assert.deepEqual(parseListening('').items, []);
+});
+
+test('parseListening groups workers and preserves different owners, transports, and addresses', () => {
+    const { items } = parseListening([
+        'udp UNCONN 0 0 0.0.0.0:443 0.0.0.0:* users:(("nginx",pid=4,fd=1),("nginx",pid=2,fd=1),("other",pid=7,fd=1))',
+        'udp UNCONN 0 0 0.0.0.0:443 0.0.0.0:* users:(("nginx",pid=3,fd=2),("nginx",pid=4,fd=3))',
+        'tcp LISTEN 0 0 0.0.0.0:443 0.0.0.0:* users:(("nginx",pid=4,fd=4))',
+        'udp UNCONN 0 0 [::]:443 [::]:* users:(("nginx",pid=4,fd=5))',
+    ].join('\n'));
+    assert.deepEqual(items.map(({ protocol, address, process, pids }) => [protocol, address, process, pids]), [
+        ['udp', '0.0.0.0', 'nginx', [2, 3, 4]], ['udp', '0.0.0.0', 'other', [7]],
+        ['tcp', '0.0.0.0', 'nginx', [4]], ['udp', '::', 'nginx', [4]],
+    ]);
 });
 
 test('composeSummary normalises the project name and counts states', () => {

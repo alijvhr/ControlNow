@@ -143,6 +143,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - run: npm run build:panel
       - run: cd dist && zip -qr ../ControlNow-pwa.zip .
       - uses: actions/upload-artifact@v6
         with:

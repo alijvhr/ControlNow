@@ -50,6 +50,14 @@ async fn ssh_files(profile: Profile, request: FileAction) -> Result<FileResult, 
 }
 
 #[tauri::command]
+async fn ssh_file_preview(profile: Profile, path: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = tokio::time::timeout(Duration::from_secs(180), ssh::preview_file(&profile, &path))
+        .await
+        .map_err(|_| "The file preview timed out.".to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
 async fn ssh_start(
     profile: Profile,
     id: String,
@@ -166,6 +174,7 @@ pub fn run() {
             ssh_host_fingerprint,
             ssh_exec,
             ssh_files,
+            ssh_file_preview,
             ssh_start,
             ssh_input,
             ssh_close,

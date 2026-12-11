@@ -8,24 +8,34 @@
         />
         <meta name="theme-color" content="#f2f4f8" />
         <meta name="color-scheme" content="light dark" />
-        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+        <meta name="controlnow-mode" content="client" />
+        <link rel="icon" href="/icon-192.png" type="image/png" />
         <link rel="apple-touch-icon" href="/icon-192.png" />
         <link rel="manifest" href="/manifest.webmanifest" />
         <title>ControlNow</title>
     </head>
     <body id="controlnow">
+        <main class="panel-sign-in" data-panel-sign-in hidden>
+            <form class="card stack" method="post" data-panel-login>
+                <h1>Sign in to ControlNow</h1>
+                <label for="panel-password">Panel password</label>
+                <input class="in" id="panel-password" type="password" name="password" autocomplete="current-password" required />
+                <button class="btn pri" type="submit">Sign in</button>
+                <button class="btn" type="button" data-panel-passkey hidden>Use a passkey</button>
+                <p class="error" role="status"></p>
+            </form>
+        </main>
         <div class="app" data-app>
             <nav class="rail" aria-label="Main navigation">
-                <button class="logo" type="button" data-home aria-label="Home">C</button>
                 <button class="rb tip-r" type="button" data-palette aria-label="Search (Ctrl K)">
                     <i data-icon="search"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-view="servers" aria-label="Servers" aria-current="page">
+                    <i data-icon="server"></i>
                 </button>
                 <span class="rsep"></span>
                 <button class="rb tip-r" type="button" data-view="host" aria-label="Overview" hidden>
                     <i data-icon="gauge"></i>
-                </button>
-                <button class="rb tip-r" type="button" data-view="servers" aria-label="Servers" aria-current="page">
-                    <i data-icon="server"></i>
                 </button>
                 <button class="rb tip-r" type="button" data-view="docker" aria-label="Docker" hidden>
                     <i data-icon="container"></i>
@@ -49,6 +59,7 @@
                     <i data-icon="shield"></i>
                 </button>
                 <span class="sp"></span>
+                <button class="logo" type="button" data-home aria-label="Home"><img src="/icon-192.png" alt="" /></button>
                 <button class="rb tip-r" type="button" data-sync-settings aria-label="Vault sync">
                     <i data-icon="cloud"></i>
                 </button>
@@ -144,7 +155,8 @@
                             <div class="term-tb">
                                 <span class="tlabel"><i data-icon="square-terminal"></i><span data-terminal-label>TERMINAL · DISCONNECTED</span></span>
                                 <span class="sp"></span>
-                                <button class="btn" type="button" data-terminal-shell hidden><i data-icon="arrow-left"></i><span>SSH shell</span></button>
+                                <button class="btn" type="button" data-terminal-shell hidden><i data-icon="arrow-left"></i><span>Host shell</span></button>
+                                <button class="btn" type="button" data-panel-restart-shell hidden>Open shell</button>
                                 <button class="ib" type="button" data-terminal-tool="copy" title="Copy selection" aria-label="Copy selection"><i data-icon="copy"></i></button>
                                 <button class="ib" type="button" data-terminal-tool="paste" title="Paste" aria-label="Paste"><i data-icon="clipboard-paste"></i></button>
                                 <button class="ib hm" type="button" data-terminal-tool="smaller" title="Smaller text" aria-label="Smaller text"><i data-icon="a-arrow-down"></i></button>
@@ -202,6 +214,10 @@
                                     <i data-icon="file-plus"></i>
                                 </button>
                             </div>
+                            <label class="file-filter">
+                                <span class="sr-only">Filter files</span>
+                                <input class="in" type="search" data-file-filter placeholder="Filter files…" autocomplete="off" />
+                            </label>
                             <div data-file-list>
                                 <p class="empty">Enter a path to browse files.</p>
                             </div>
@@ -211,11 +227,13 @@
                         <div class="fe-h">
                             <span class="hi"><i data-icon="file-code"></i></span>
                             <strong id="file-editor-name" data-file-name></strong>
+                            <button class="btn pri" type="button" data-file-edit hidden><i data-icon="pencil"></i><span>Edit</span></button>
                             <button class="ib" type="button" data-file-undo title="Undo" aria-label="Undo"><i data-icon="undo-2"></i></button>
                             <button class="btn pri" type="button" data-operation="files.write"><i data-icon="save"></i><span>Save</span></button>
                             <button class="ib" type="button" data-file-close title="Close" aria-label="Close"><i data-icon="x"></i></button>
                         </div>
-                        <label class="editor-label">
+                        <div class="file-preview" data-file-preview hidden></div>
+                        <label class="editor-label" data-file-edit-area>
                             <span class="sr-only">File editor</span>
                             <textarea data-file-content spellcheck="false"></textarea>
                         </label>
@@ -275,7 +293,7 @@
                                     </div>
                                 </div>
                             </section>
-                            <section class="card">
+                            <section class="card" data-client-only>
                                 <div class="sec"><span class="lbl"><i data-icon="cloud"></i>Vault sync</span></div>
                                 <div class="prow">
                                     <i data-icon="key-round"></i>
@@ -283,7 +301,7 @@
                                     <button class="btn" type="button" data-sync-settings><i data-icon="settings-2"></i><span>Manage</span></button>
                                 </div>
                             </section>
-                            <section class="card">
+                            <section class="card" data-client-only>
                                 <div class="sec"><span class="lbl"><i data-icon="download"></i>App updates</span></div>
                                 <div class="prow">
                                     <i data-icon="package"></i>
@@ -295,6 +313,14 @@
                                     <div>Downloads<small>Linux, Windows, Android and PWA</small></div>
                                     <a class="btn" href="https://github.com/alijvhr/ControlNow/releases/latest" target="_blank" rel="noopener noreferrer"><span>Releases</span></a>
                                 </div>
+                            </section>
+                            <section class="card" data-panel-access hidden>
+                                <div class="sec"><span class="lbl"><i data-icon="key-round"></i>Panel access</span></div>
+                                <div class="prow"><div>Passkeys <small data-panel-count></small></div>
+                                    <button class="btn" type="button" data-panel-enroll hidden>Add passkey</button>
+                                    <button class="btn" type="button" data-panel-clear hidden>Remove all passkeys</button>
+                                </div>
+                                <div class="prow"><p class="error" role="status"></p><button class="btn" type="button" data-panel-logout>Sign out</button></div>
                             </section>
                             <section class="card">
                                 <div class="sec"><span class="lbl"><i data-icon="keyboard"></i>Shortcuts</span></div>

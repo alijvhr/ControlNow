@@ -1,0 +1,191 @@
+/* Contract: same-origin authenticated access to the single-host Linux panel. */
+export const panelMode = document.querySelector('meta[name="controlnow-mode"]')?.content === 'panel';
+const sessionEvents = new EventTarget();
+
+export async function panelRequest(path, body, options) {
+    const response = await fetch(`/api/panel${path}`, {
+        ...(body !== undefined && {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        }),
+        ...options,
+    });
+    if (!response.ok) {
+        if (response.status === 401 && /^\/(operate|terminal\/|files\/)/.test(path)) {
+            sessionEvents.dispatchEvent(new Event('expired'));
+        }
+        const { error } = await response.json().catch(() => ({}));
+        throw new Error(error || `Panel request failed (${response.status}).`);
+    }
+    if (path === '/files/preview') return response.arrayBuffer();
+    if (path.endsWith('/start')) return response;
+    return response.json();
+}
+
+export function panelTerminal(cols, rows, receive, vmName) {
+    const path = `/terminal/${crypto.randomUUID()}`;
+    const controller = new AbortController();
+    const start = async () => {
+        const response = await panelRequest(`${path}/start`, { cols, rows, vmName }, { signal: controller.signal });
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let remaining = '';
+        let closed = false;
+        try {
+            while (!controller.signal.aborted) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                const lines = (remaining + value).split('\n');
+                remaining = lines.pop();
+                for (const line of lines) {
+                    if (!line) continue;
+                    const event = JSON.parse(line);
+                    if (event.kind === 'closed') closed = true;
+                    receive(event);
+                }
+            }
+        } catch (error) {
+            if (!controller.signal.aborted) receive({ kind: 'error', message: error.message });
+        } finally {
+            reader.releaseLock();
+            if (!closed && !controller.signal.aborted) receive({ kind: 'closed' });
+            controller.abort();
+        }
+    };
+    return {
+        start: () => {
+            start().catch((error) => {
+                if (controller.signal.aborted) return;
+                receive({ kind: 'error', message: error.message });
+                receive({ kind: 'closed' });
+            });
+        },
+        send: (input) => panelRequest(`${path}/input`, input, { signal: controller.signal }),
+        close: async () => controller.abort(),
+    };
+}
+
+const decode = (value) => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), (unit) => unit.charCodeAt(0));
+const encode = (value) => value && btoa(String.fromCharCode(...new Uint8Array(value)))
+    .replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+const decodeDescriptors = (entries) => entries.map((entry) => ({ ...entry, id: decode(entry.id) }));
+const assertPasskey = async (options) => {
+    const credential = await navigator.credentials.get({ publicKey: {
+        ...options,
+        challenge: decode(options.challenge),
+        allowCredentials: decodeDescriptors(options.allowCredentials),
+    } });
+    const { response } = credential;
+    return {
+        id: credential.id,
+        clientDataJSON: encode(response.clientDataJSON),
+        authenticatorData: encode(response.authenticatorData),
+        signature: encode(response.signature),
+        userHandle: encode(response.userHandle),
+    };
+};
+const beginPasskeyEnrollment = async () => {
+    const options = await panelRequest('/passkey/enroll-options', {});
+    const credential = await navigator.credentials.create({ publicKey: {
+        ...options,
+        challenge: decode(options.challenge),
+        user: { ...options.user, id: decode(options.user.id) },
+        excludeCredentials: decodeDescriptors(options.excludeCredentials),
+    } });
+    const { response } = credential;
+    return panelRequest('/passkey/enroll-key', {
+        id: credential.id,
+        clientDataJSON: encode(response.clientDataJSON),
+        authenticatorData: encode(response.getAuthenticatorData()),
+        publicKey: encode(response.getPublicKey()),
+        publicKeyAlgorithm: response.getPublicKeyAlgorithm(),
+    });
+};
+
+export function mountPanel(onSession) {
+    const form = document.querySelector('[data-panel-login]');
+    const access = document.querySelector('[data-panel-access]');
+    const loginScreen = form.closest('[data-panel-sign-in]');
+    const app = document.querySelector('[data-app]');
+    const password = form.elements.password;
+    const passkey = form.querySelector('[data-panel-passkey]');
+    const add = access.querySelector('[data-panel-enroll]');
+    const clear = access.querySelector('[data-panel-clear]');
+    const canUsePasskeys = Boolean(window.PublicKeyCredential);
+    let session;
+    let enrollment;
+    const resetEnrollment = () => {
+        enrollment = null;
+        add.textContent = 'Add passkey';
+    };
+
+    function show(info) {
+        session = info;
+        const signedIn = Boolean(info.profile);
+        loginScreen.hidden = signedIn;
+        app.hidden = !signedIn;
+        passkey.hidden = !canUsePasskeys || !info.passkeys;
+        add.hidden = !canUsePasskeys || !info.canEnroll;
+        clear.hidden = !info.canEnroll || !info.passkeys;
+        access.querySelector('[data-panel-count]').textContent = `${info.passkeys} registered`;
+        onSession(info.profile);
+        if (!signedIn) {
+            resetEnrollment();
+            password.focus();
+        }
+    }
+    async function action(section, callback) {
+        const message = section.querySelector('[role="status"]');
+        if (section.getAttribute('aria-busy') === 'true') return;
+        const buttons = [...section.querySelectorAll('button')];
+        section.setAttribute('aria-busy', 'true');
+        buttons.forEach((button) => { button.disabled = true; });
+        message.textContent = '';
+        try {
+            show(await callback());
+        } catch (error) {
+            message.textContent = error.message;
+        } finally {
+            buttons.forEach((button) => { button.disabled = false; });
+            section.removeAttribute('aria-busy');
+        }
+    }
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        action(form, async () => {
+            const value = password.value;
+            password.value = '';
+            return panelRequest('/login', { password: value });
+        });
+    });
+    passkey.addEventListener('click', () => action(form, async () =>
+        panelRequest('/passkey/login', await assertPasskey(await panelRequest('/passkey/login-options', {}))),
+    ));
+    add.addEventListener('click', () => action(access, async () => {
+        if (!enrollment) {
+            enrollment = await beginPasskeyEnrollment();
+            add.textContent = 'Confirm passkey';
+            return session;
+        }
+        const proof = enrollment;
+        resetEnrollment();
+        return panelRequest('/passkey/enroll-proof', await assertPasskey(proof));
+    }));
+    clear.addEventListener('click', () => {
+        if (window.confirm('Remove all registered passkeys for this panel?')) {
+            resetEnrollment();
+            action(access, () => panelRequest('/passkey/clear', {}));
+        }
+    });
+    access.querySelector('[data-panel-logout]').addEventListener('click', () => action(access, async () => {
+        await panelRequest('/logout', {});
+        return { profile: null, passkeys: session.passkeys };
+    }));
+    sessionEvents.addEventListener('expired', () => {
+        if (session?.profile) {
+            show({ profile: null, passkeys: session.passkeys });
+            form.querySelector('[role="status"]').textContent = 'Your session expired. Sign in again.';
+        }
+    });
+    action(form, () => panelRequest('/session'));
+}

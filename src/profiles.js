@@ -2,14 +2,16 @@
 
 import { merge, sort, syncOrigin } from './profile-data.js';
 
-const opened = new Promise((resolve, reject) => {
-    const request = indexedDB.open('controlnow', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('vault');
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-});
+let opened;
+let key;
 
 async function storage(mode, callback) {
+    opened ??= new Promise((resolve, reject) => {
+        const request = indexedDB.open('controlnow', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('vault');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
     const database = await opened;
     return new Promise((resolve, reject) => {
         const transaction = database.transaction('vault', mode);
@@ -19,7 +21,7 @@ async function storage(mode, callback) {
     });
 }
 
-const key = (async () => {
+const vaultKey = () => key ??= (async () => {
     const existing = await storage('readonly', (store) => store.get('key'));
     if (existing) return existing;
     const candidate = await crypto.subtle.generateKey(
@@ -74,7 +76,7 @@ async function read() {
     if (!record) return { profiles: [], pending: {}, server: '', token: '' };
     const data = await crypto.subtle.decrypt(
         { name: 'AES-GCM', iv: record.iv },
-        await key,
+        await vaultKey(),
         record.data,
     );
     return JSON.parse(new TextDecoder().decode(data));
@@ -84,7 +86,7 @@ async function save() {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = await crypto.subtle.encrypt(
         { name: 'AES-GCM', iv },
-        await key,
+        await vaultKey(),
         new TextEncoder().encode(JSON.stringify(settings)),
     );
     await storage('readwrite', (store) => store.put({ iv, data }, 'profiles'));

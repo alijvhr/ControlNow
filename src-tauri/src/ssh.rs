@@ -11,7 +11,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-const MAX_FILE: usize = 1024 * 1024;
+const MAX_FILE: usize = 5 * 1024 * 1024;
+const MAX_PREVIEW: usize = 100 * 1024 * 1024;
 const MAX_OUTPUT: usize = 1024 * 1024;
 type Result<T> = std::result::Result<T, String>;
 
@@ -305,6 +306,40 @@ fn hash(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))
 }
 
+async fn regular_file(sftp: &SftpSession, path: &str, limit: usize) -> Result<()> {
+    let attrs = sftp.symlink_metadata(path).await.map_err(error)?;
+    if !attrs.is_regular() {
+        return Err("Select a regular file.".into());
+    }
+    if attrs.size.unwrap_or(0) > limit as u64 {
+        return Err(format!("File exceeds {} MiB.", limit / (1024 * 1024)));
+    }
+    Ok(())
+}
+
+async fn read_file(sftp: &SftpSession, path: &str, limit: usize) -> Result<Vec<u8>> {
+    regular_file(sftp, path, limit).await?;
+    let file = sftp.open(path).await.map_err(error)?;
+    let mut bytes = Vec::new();
+    file.take((limit + 1) as u64)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(error)?;
+    if bytes.len() > limit {
+        return Err(format!("File exceeds {} MiB.", limit / (1024 * 1024)));
+    }
+    Ok(bytes)
+}
+
+pub async fn preview_file(profile: &Profile, path: &str) -> Result<Vec<u8>> {
+    if !safe_path(path) {
+        return Err("Enter an absolute file path without dot segments.".into());
+    }
+    let session = connect(profile).await?;
+    let sftp = sftp(&session).await?;
+    read_file(&sftp, path, MAX_PREVIEW).await
+}
+
 pub async fn files(profile: &Profile, request: FileAction) -> Result<FileResult> {
     let FileAction {
         action,
@@ -365,23 +400,8 @@ pub async fn files(profile: &Profile, request: FileAction) -> Result<FileResult>
             hash,
         });
     }
-    let attrs = sftp.symlink_metadata(&path).await.map_err(error)?;
-    if !attrs.is_regular() {
-        return Err("Select a regular file.".into());
-    }
-    if attrs.size.unwrap_or(0) > MAX_FILE as u64 {
-        return Err("File exceeds 1 MiB.".into());
-    }
     if action == "files.read" {
-        let file = sftp.open(&path).await.map_err(error)?;
-        let mut bytes = Vec::new();
-        file.take((MAX_FILE + 1) as u64)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(error)?;
-        if bytes.len() > MAX_FILE {
-            return Err("File exceeds 1 MiB.".into());
-        }
+        let bytes = read_file(&sftp, &path, MAX_FILE).await?;
         let hash = hash(&bytes);
         let content = String::from_utf8(bytes)
             .map_err(|_| "Only UTF-8 text files can be edited.".to_string())?;
@@ -397,9 +417,10 @@ pub async fn files(profile: &Profile, request: FileAction) -> Result<FileResult>
     if action != "files.write" {
         return Err("Invalid file action.".into());
     }
+    regular_file(&sftp, &path, MAX_FILE).await?;
     let content = content
         .filter(|text| text.len() <= MAX_FILE && !text.contains('\0'))
-        .ok_or("Enter UTF-8 text of at most 1 MiB.")?;
+        .ok_or("Enter UTF-8 text of at most 5 MiB.")?;
     let expected_hash = expected_hash
         .filter(|hash| hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .ok_or("Open the file again before saving.")?;
@@ -473,7 +494,7 @@ pub async fn terminal_channel(
             rows.clamp(1, 500),
             0,
             0,
-            &[],
+            &[(russh::Pty::IUTF8, 1)],
         )
         .await
         .map_err(error)?;

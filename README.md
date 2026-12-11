@@ -8,13 +8,13 @@ Choose **Private key** and leave the key blank to use the current device's SSH a
 
 ## Downloads
 
-[GitHub Releases](https://github.com/alijvhr/ControlNow/releases) provides an ARM64 Android APK, a Windows x64 installer, an x86-64 Linux AppImage, and a static PWA ZIP. Use the packaged app for direct SSH. The browser PWA can manage and sync the vault. Conventional browsers have no raw TCP transport for SSH.
+[GitHub Releases](https://github.com/alijvhr/ControlNow/releases) provides an ARM64 Android APK, a Windows x64 installer, an x86-64 Linux AppImage, and a PWA ZIP. Use the packaged app for direct SSH. The static PWA can manage and sync the vault. The Linux service can use the same PWA to serve an authenticated control panel for its own host. [Install the single-host web panel](https://github.com/alijvhr/ControlNow-Server#single-host-linux-web-panel)
 
 For Linux, make the AppImage executable and run it. Linux desktop requirements include WebKitGTK 4.1. For Android, download the APK and install it through your device's package installer. Enable **Keep shell in tmux** on a profile to reattach to the same remote shell from another device.
 
 ## App updates
 
-In the Windows x64 app or Linux x86-64 AppImage, open **App updates** in the sidebar and select **Check for updates**. When an update is available, select **Install update**. Save open files before installing. The Linux AppImage must be in a location you can write to. Users on 1.2.0 or earlier need to install an updater-enabled release from GitHub once. Android updates use the signed APK from Releases. For the PWA, deploy the updated ZIP to your host.
+In the Windows x64 app or Linux x86-64 AppImage, open **App updates** in the sidebar and select **Check for updates**. When an update is available, select **Install update**. Save open files before installing. Windows updates use the existing installation directory and reopen the app with its existing profile vault. Linux updates replace the running AppImage at its current path, which must be writable. Users on 1.2.0 or earlier need to install an updater-enabled release from GitHub once. Android updates use the signed APK from Releases. For the PWA, deploy the updated ZIP to your host.
 
 ## Sync
 
@@ -33,7 +33,7 @@ npm run build
 npm run tauri -- build
 ```
 
-For Android, also run `npm run tauri -- android init` and `npm run tauri -- android build --apk --target aarch64`. An Android release APK needs a signature. The GitHub workflow uses the repo's Android signing secrets and verifies the resulting APK before publication. The workflow builds the release version from `package.json`; keep the Rust and Tauri config versions aligned when bumping it.
+For Android, run `npm run tauri -- android init`, copy `src-tauri/icons/android/.` into `src-tauri/gen/android/app/src/main/res/`, then run `npm run tauri -- android build --apk --target aarch64`. An Android release APK needs a signature. The GitHub workflow uses the repo's Android signing secrets and verifies the resulting APK before publication. The workflow builds the release version from `package.json`; keep the Rust and Tauri config versions aligned when bumping it.
 
 ## Release signing
 
