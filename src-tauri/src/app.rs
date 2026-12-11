@@ -140,10 +140,16 @@ async fn ssh_close(id: String, terminals: State<'_, Terminals>) -> Result<(), St
 }
 
 #[tauri::command]
-fn desktop_updates_available() -> bool {
-    cfg!(all(target_os = "windows", target_arch = "x86_64"))
-        || (cfg!(all(target_os = "linux", target_arch = "x86_64"))
-            && std::env::var_os("APPIMAGE").is_some())
+fn desktop_updates_available() -> Option<&'static str> {
+    if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        Some("windows")
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64"))
+        && std::env::var_os("APPIMAGE").is_some()
+    {
+        Some("linux")
+    } else {
+        None
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

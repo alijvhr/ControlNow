@@ -5,9 +5,9 @@ import { relaunch } from '@tauri-apps/plugin-process';
 import { check } from '@tauri-apps/plugin-updater';
 
 export const initializeUpdates = async (canCloseFile) => {
-    const version = await invoke('desktop_updates_available')
-        .then((available) => available && getVersion())
-        .catch(() => null);
+    const platform = await invoke('desktop_updates_available').catch(() => null);
+    if (!platform) return;
+    const version = await getVersion().catch(() => null);
     if (!version) return;
 
     const dialog = document.querySelector('[data-update-dialog]');
@@ -32,17 +32,17 @@ export const initializeUpdates = async (canCloseFile) => {
         if (action === 'open') dialog.showModal();
         if (action === 'close') dialog.close();
         if (action !== 'run' || run.disabled) return;
-        if (update && !(await canCloseFile())) return;
-
         run.disabled = close.disabled = true;
         const installing = Boolean(update);
         try {
             if (update) {
+                if (!(await canCloseFile())) return;
                 status.textContent = `Downloading ControlNow ${update.version}…`;
                 await update.downloadAndInstall(({ event }) => {
                     if (event === 'Finished') status.textContent = 'Installing update…';
-                }, { timeout: 120000 });
+                }, { timeout: 120000, restartAfterInstall: true });
                 run.hidden = true;
+                if (platform === 'windows') return;
                 status.textContent = 'Update installed. Restarting ControlNow…';
                 try {
                     await relaunch();
