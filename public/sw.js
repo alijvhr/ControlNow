@@ -1,4 +1,4 @@
-const cacheName = 'controlnow-shell-v5';
+const cacheName = 'controlnow-shell-v6';
 self.addEventListener('install', (event) => {
     event.waitUntil(
         (async () => {

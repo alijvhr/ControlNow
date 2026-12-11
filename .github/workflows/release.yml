@@ -107,6 +107,7 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npm run tauri -- android init --ci --skip-targets-install
+      - run: cp -R src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
       - run: npm run tauri -- android build --ci --apk --target aarch64
       - name: Sign and verify APK
         env:
