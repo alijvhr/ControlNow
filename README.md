@@ -8,6 +8,19 @@ Choose **Private key** and leave the key blank to use the current device's SSH a
 
 The installed app supports hybrid post-quantum key exchange with ML-KEM and SNTRUP, as well as Curve25519, NIST ECDH, and SHA-2 Diffie–Hellman. It checks the pinned host fingerprint regardless of which key exchange is negotiated.
 
+## Host administration
+
+- **Journal** searches messages with `journalctl` and filters by unit, time range, priority, or current boot. Use **Load older** to continue through results.
+- **Systemd** searches installed and loaded units. Select a unit to open its configuration files, view its journal, or run start, stop, reload, restart, enable, or disable. Use **Daemon reload** after editing unit files. Actions use the connected account's existing systemd permissions.
+- **Nginx → Logs** reads recent lines from accessible default and configured access and error log files. Select the file and line count, then filter the loaded lines.
+- **Activity** at the bottom shows app operations and their outcomes. Uploads, downloads, and rsync copies show percentages when the transfer reports progress.
+
+## File transfers
+
+In **Files**, upload files from the device or download a regular file. Uploads and browser-panel downloads support up to 100 MiB per file. Uploads require a new filename at the destination. The installed app saves downloads to its Downloads directory, uses a new filename when one already exists, and displays the saved path. Android uses the app's Downloads directory.
+
+Open **Rsync explorer** to copy a file or directory to the opposite pane. In the desktop app, the panes browse local files and the connected host over SFTP. Install `rsync` on the local machine's `PATH` and on the SSH host. In the browser panel both panes browse the panel host, which needs `rsync`. Existing destination files are kept. Android supports the file manager's individual uploads and downloads.
+
 ## Downloads
 
 [GitHub Releases](https://github.com/alijvhr/ControlNow/releases) provides an ARM64 Android APK, a Windows x64 installer, an x86-64 Linux AppImage, and a PWA ZIP. Use the packaged app for direct SSH. The static PWA can manage and sync the vault. The Linux service can use the same PWA to serve an authenticated control panel for its own host. [Install the single-host web panel](https://github.com/alijvhr/ControlNow-Server#single-host-linux-web-panel)

@@ -1,0 +1,20 @@
+[data-nginx-logs] {
+    padding: 14px;
+}
+
+[data-nginx-logs] .toolbar {
+    align-items: end;
+    margin-block-end: 12px;
+}
+
+[data-nginx-logs] .toolbar .fld:first-child {
+    flex: 2 1 240px;
+}
+
+[data-nginx-logs] .toolbar .fld:has([type='search']) {
+    flex: 1 1 180px;
+}
+
+[data-nginx-logs] pre.lines {
+    max-block-size: min(55vh, 620px);
+}

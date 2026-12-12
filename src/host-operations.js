@@ -1,5 +1,7 @@
 /* Contract: validate panel operations and dispatch host commands through the selected transport. */
 import { UFW_RULE_EDITOR } from './firewall.js';
+import { systemdOperation } from './systemd-operations.js';
+import { nginxLogFiles } from './nginx-log-files.js';
 import {
     CONTAINER_FORMAT,
     IMAGE_FORMAT,
@@ -91,6 +93,8 @@ async function dispatch(profile, body, { command, files }) {
     if (!body || typeof body !== 'object' || typeof body.action !== 'string')
         throw fail('action is required');
     const action = body.action;
+    if (action.startsWith('systemd.') || action === 'journal.query')
+        return systemdOperation(profile, body, command);
     if (
         ['files.list', 'files.read', 'files.create', 'files.write'].includes(
             action,
@@ -290,6 +294,26 @@ async function dispatch(profile, body, { command, files }) {
             items.push({ name: site, path, readPath, enabled, canToggle: enabled !== null && readPath === path && safeName(site) });
         }
         return { items };
+    }
+    if (action === 'nginx.log-files') {
+        // Keep the configuration dump below the command transport's 1 MiB limit.
+        const config = quote('nginx -T 2>/dev/null | head -c 786432');
+        const script = `nginx -V 2>&1; printf '\\000'; if bash -o pipefail -c ${config}; then printf '\\000ok'; fi`;
+        const { output } = await command(profile, script);
+        const [version, configuration = '', status] = output.split('\0');
+        const items = nginxLogFiles(version, configuration);
+        const paths = items.map((item) => quote(item.path)).join(' ');
+        const probe = `for path in ${paths}; do if [ -f "$path" ]; then printf '%s\\0' "$path"; fi; done`;
+        const found = new Set((await command(profile, probe)).output.split('\0'));
+        return { items: items.filter((item) => found.has(item.path)), configurationAvailable: status === 'ok' };
+    }
+    if (action === 'nginx.logs') {
+        const path = body.path;
+        if (typeof path !== 'string' || !path.startsWith('/') || path.length > 4096 || /[\u0000-\u001f]/.test(path))
+            throw fail('Invalid log path');
+        const log = quote(path);
+        const read = `[ -f ${log} ] || { echo 'The log file is unavailable.' >&2; exit 1; }; tail -n ${lines(body.lines)} -- ${log} | tail -c 524288`;
+        return command(profile, `bash -o pipefail -c ${quote(read)}`);
     }
     if (action === 'nginx.test')
         return command(profile, 'exec 9</etc/nginx; flock -x 9 && nginx -t');

@@ -6,13 +6,18 @@ use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::{FileAttributes, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
 const MAX_FILE: usize = 5 * 1024 * 1024;
-const MAX_PREVIEW: usize = 100 * 1024 * 1024;
+pub const MAX_PREVIEW: usize = 100 * 1024 * 1024;
 const MAX_OUTPUT: usize = 1024 * 1024;
 type Result<T> = std::result::Result<T, String>;
 
@@ -282,9 +287,9 @@ pub async fn sftp(session: &client::Handle<Pin>) -> Result<SftpSession> {
 
 #[derive(Serialize)]
 pub struct Entry {
-    name: String,
+    pub name: String,
     #[serde(rename = "type")]
-    kind: &'static str,
+    pub kind: &'static str,
 }
 
 #[derive(Serialize)]
@@ -314,7 +319,7 @@ pub struct FileAction {
     expected_hash: Option<String>,
 }
 
-fn safe_path(value: &str) -> bool {
+pub fn safe_path(value: &str) -> bool {
     value.starts_with('/')
         && value.len() <= 4096
         && !value.contains(['\0', '\n', '\r'])
@@ -324,7 +329,7 @@ fn safe_path(value: &str) -> bool {
                 .all(|part| !matches!(part, "" | "." | "..")))
 }
 
-fn quote(value: &str) -> String {
+pub fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
@@ -332,15 +337,16 @@ fn hash(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))
 }
 
-async fn regular_file(sftp: &SftpSession, path: &str, limit: usize) -> Result<()> {
+async fn regular_file(sftp: &SftpSession, path: &str, limit: usize) -> Result<u64> {
     let attrs = sftp.symlink_metadata(path).await.map_err(error)?;
     if !attrs.is_regular() {
         return Err("Select a regular file.".into());
     }
-    if attrs.size.unwrap_or(0) > limit as u64 {
+    let size = attrs.size.unwrap_or(0);
+    if size > limit as u64 {
         return Err(format!("File exceeds {} MiB.", limit / (1024 * 1024)));
     }
-    Ok(())
+    Ok(size)
 }
 
 async fn read_file(sftp: &SftpSession, path: &str, limit: usize) -> Result<Vec<u8>> {
@@ -364,6 +370,179 @@ pub async fn preview_file(profile: &Profile, path: &str) -> Result<Vec<u8>> {
     let session = connect(profile).await?;
     let sftp = sftp(&session).await?;
     read_file(&sftp, path, MAX_PREVIEW).await
+}
+
+pub async fn download_file(
+    profile: &Profile,
+    path: &str,
+    directory: &Path,
+    progress: impl Fn(u64, u64),
+) -> Result<PathBuf> {
+    if !safe_path(path) || path == "/" {
+        return Err("Enter an absolute file path without dot segments.".into());
+    }
+    let name = download_name(path.rsplit('/').next().ok_or("Select a file.")?);
+    let session = connect(profile).await?;
+    let sftp = sftp(&session).await?;
+    let size = regular_file(&sftp, path, usize::MAX).await?;
+    let mut remote = sftp.open(path).await.map_err(error)?.take(size);
+    tokio::fs::create_dir_all(directory).await.map_err(error)?;
+    let (destination, mut local) = create_download(directory, &name).await?;
+    let result = tokio::time::timeout(Duration::from_secs(3600), async {
+        let mut buffer = vec![0; 256 * 1024];
+        let mut completed = 0;
+        let mut reported = 0;
+        loop {
+            let count = remote.read(&mut buffer).await.map_err(error)?;
+            if count == 0 {
+                break;
+            }
+            local.write_all(&buffer[..count]).await.map_err(error)?;
+            completed += count as u64;
+            if completed - reported >= buffer.len() as u64 {
+                reported = completed;
+                progress(completed, size);
+            }
+        }
+        if completed != size {
+            return Err("The remote file was truncated during the download.".into());
+        }
+        local.sync_all().await.map_err(error)?;
+        progress(completed, size);
+        Ok(())
+    })
+    .await
+    .map_err(|_| "The download timed out.".to_string())
+    .and_then(|result| result);
+    drop(local);
+    if let Err(error) = result {
+        tokio::fs::remove_file(&destination).await.ok();
+        return Err(error);
+    }
+    Ok(destination)
+}
+
+fn download_name(name: &str) -> String {
+    if !cfg!(windows) {
+        return name.into();
+    }
+    let name = name.trim_matches([' ', '.']);
+    let mut name: String = name
+        .chars()
+        .map(|character| {
+            if character.is_control() || "<>:\"/\\|?*".contains(character) {
+                '_'
+            } else {
+                character
+            }
+        })
+        .collect();
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    if stem.is_empty()
+        || matches!(
+            stem.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        )
+        || ["COM", "LPT"].iter().any(|prefix| {
+            stem.strip_prefix(prefix).is_some_and(|suffix| {
+                matches!(
+                    suffix,
+                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+        })
+    {
+        name.insert(0, '_');
+    }
+    name
+}
+
+async fn create_download(directory: &Path, name: &str) -> Result<(PathBuf, tokio::fs::File)> {
+    let path = Path::new(name);
+    let stem = path
+        .file_stem()
+        .and_then(|part| part.to_str())
+        .unwrap_or(name);
+    let extension = path
+        .extension()
+        .and_then(|part| part.to_str())
+        .map_or(String::new(), |part| format!(".{part}"));
+    let mut options = tokio::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    for index in 0..1000 {
+        let destination = directory.join(if index == 0 {
+            name.into()
+        } else {
+            format!("{stem} ({index}){extension}")
+        });
+        match options.open(&destination).await {
+            Ok(file) => return Ok((destination, file)),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(error(err)),
+        }
+    }
+    Err("Too many files with this name in Downloads.".into())
+}
+
+pub async fn upload_file(
+    profile: &Profile,
+    path: &str,
+    bytes: Vec<u8>,
+    progress: impl Fn(u64, u64),
+) -> Result<()> {
+    if !safe_path(path) || path == "/" {
+        return Err("Enter an absolute file path without dot segments.".into());
+    }
+    if bytes.len() > MAX_PREVIEW {
+        return Err("File exceeds 100 MiB.".into());
+    }
+    let session = connect(profile).await?;
+    let sftp = sftp(&session).await?;
+    let (parent, _) = path.rsplit_once('/').ok_or("Select a file.")?;
+    let temporary = format!("{parent}/.controlnow-{}", Uuid::new_v4());
+    let mut file = sftp
+        .open_with_flags_and_attributes(
+            &temporary,
+            OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
+            FileAttributes {
+                permissions: Some(0o600),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(error)?;
+    let write = tokio::time::timeout(Duration::from_secs(300), async {
+        let mut written = 0;
+        for chunk in bytes.chunks(256 * 1024) {
+            file.write_all(chunk).await.map_err(error)?;
+            written += chunk.len();
+            progress(written as u64, bytes.len() as u64);
+        }
+        file.shutdown().await.map_err(error)
+    })
+    .await
+    .map_err(|_| "The upload timed out.".to_string())
+    .and_then(|result| result);
+    let result = match write {
+        Ok(()) => sftp.rename(&temporary, path).await.map_err(|err| {
+            format!("Could not complete the upload. The target must not already exist. ({err})")
+        }),
+        Err(error) => {
+            file.shutdown().await.ok();
+            Err(error)
+        }
+    };
+    if result.is_err() {
+        sftp.remove_file(&temporary).await.ok();
+    }
+    result
 }
 
 pub async fn files(profile: &Profile, request: FileAction) -> Result<FileResult> {

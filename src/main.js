@@ -22,6 +22,7 @@ import {
     terminal as nativeTerminal,
 } from './host.js';
 import { initializeUpdates } from './updates.js';
+import { trackActivity } from './activity.js';
 import { mountPanel, panelMode } from './panel.js';
 import { showFilePreview } from './file-preview.js';
 import * as ui from './ui.js';
@@ -29,6 +30,9 @@ import { hydrateIcons, icon } from './icons.js';
 import { btn, dot, el, empty, ib, makeTable, pill, tr } from './views/kit.js';
 import { mountHostView } from './views/host.js';
 import { mountDockerView } from './views/docker.js';
+import { mountFileExplorer } from './views/file-explorer.js';
+import { mountJournalView, mountSystemdView } from './views/systemd.js';
+import { mountNginxLogs } from './views/nginx-logs.js';
 import {
     changeProfile,
     events,
@@ -72,12 +76,15 @@ const names = {
     files: 'Files',
     vms: 'Machines',
     nginx: 'Nginx',
+    systemd: 'Systemd',
+    journal: 'Journal',
     firewall: 'Firewall',
     prefs: 'Settings',
 };
 const pageIcons = {
     host: 'gauge', servers: 'server', docker: 'container', compose: 'layers', terminal: 'square-terminal',
     files: 'folder', vms: 'monitor', nginx: 'globe', firewall: 'shield', prefs: 'settings',
+    systemd: 'list-checks', journal: 'scroll-text',
 };
 const inventories = {
     compose: 'compose.list',
@@ -178,7 +185,10 @@ const editor = CodeMirror.fromTextArea($('[data-file-content]'), {
     inputStyle: 'contenteditable',
     mode: 'shell',
 });
-editor.getInputField().setAttribute('aria-label', 'File editor');
+const editorInput = editor.getInputField();
+editorInput.setAttribute('aria-label', 'File editor');
+editorInput.setAttribute('role', 'textbox');
+editorInput.setAttribute('aria-multiline', 'true');
 const editorMode = (path) => {
     const name = path.split('/').pop().toLowerCase();
     if (name.includes('dockerfile')) return 'dockerfile';
@@ -207,6 +217,7 @@ const closeFile = () => {
 };
 const resetFiles = () => {
     closeFile();
+    fileExplorer.reset();
     state.directory = '/';
     state.directoryEntries = [];
     state.directoryRequest = null;
@@ -249,6 +260,7 @@ const fileIcons = { directory: 'folder', file: 'file-text', symlink: 'link' };
 const fileCols = [
     { label: 'Name', w: 'minmax(180px, 1fr)', icon: 'file', m: 1 },
     { label: 'Type', w: '110px' },
+    { label: '', w: '46px', m: 1 },
 ];
 const renderFileEntries = () => {
     if (!state.directoryLoaded) return;
@@ -262,13 +274,15 @@ const renderFileEntries = () => {
     const { root, tl } = makeTable(fileCols);
     entries.forEach((entry) => {
         const openable = ['directory', 'file'].includes(entry.type);
+        const name = el(openable ? 'button' : 'div', openable ? { class: 't1 file-entry-open', type: 'button', 'data-file-open': true } : { class: 't1' },
+            el('span', { class: `fic${entry.type === 'directory' ? ' dir' : ''}` }, icon(fileIcons[entry.type] ?? 'file')),
+            el('span', { text: entry.name }));
         tl.append(tr([
-            el('div', null,
-                el('div', { class: 't1' }, el('span', { class: `fic${entry.type === 'directory' ? ' dir' : ''}` }, icon(fileIcons[entry.type] ?? 'file')), entry.name),
-                el('div', { class: 'msub' }, el('span', { text: entry.type }))),
+            el('div', null, name, el('div', { class: 'msub' }, el('span', { text: entry.type }))),
             el('span', { class: 'dim', text: entry.type }),
+            entry.type === 'file' ? ib('download', `Download ${entry.name}`, { 'data-file-download': entry.name }) : null,
         ], fileCols, openable
-            ? { tabindex: '0', role: 'button', 'data-file-entry': entry.name, 'data-file-type': entry.type }
+            ? { 'data-file-entry': entry.name, 'data-file-type': entry.type }
             : { 'aria-disabled': 'true' }));
     });
     list.replaceChildren(root);
@@ -331,7 +345,9 @@ const pageSetups = {
     },
     compose: () => setPageActions([refreshAction()]),
     vms: () => setPageActions([refreshAction()]),
-    files: () => setFab({ icon: 'file-plus', label: 'New file', onClick: () => openNewFile() }),
+    files: () => {
+        if ($('[data-file-explorer]').hidden) setFab({ icon: 'file-plus', label: 'New file', onClick: () => openNewFile() });
+    },
     nginx: () => setPageActions([
         refreshAction(),
         btn('circle-check', 'Test config', { 'data-page-act': 'nginx-test' }),
@@ -915,7 +931,7 @@ const renderInventory = (view) => {
     else list.replaceChildren(...items.map((item) => renderers[view](item, buttonsFor(item))));
     nextFocus?.focus({ preventScroll: true });
 };
-const loadInventory = async (view) => {
+const loadInventory = async (view, background = false) => {
     if (!connected() || !inventories[view]) return;
     const socket = state.socket;
     let inventory = state.resources.get(view);
@@ -926,9 +942,9 @@ const loadInventory = async (view) => {
     if (inventory.busy || inventory.pending) return;
     const profile = selectedProfile();
     const request = Promise.all([
-        operate(profile, { action: inventories[view] }),
+        operate(profile, { action: inventories[view] }, { background }),
         view === 'firewall'
-            ? operate(profile, { action: 'firewall.listening' }).then((result) => result.items, () => null)
+            ? operate(profile, { action: 'firewall.listening' }, { background: true }).then((result) => result.items, () => null)
             : null,
     ]);
     inventory.pending = request;
@@ -950,7 +966,7 @@ const loadInventory = async (view) => {
     }
 };
 const refreshInventories = () => {
-    Object.keys(inventories).forEach((view) => loadInventory(view));
+    Object.keys(inventories).forEach((view) => loadInventory(view, true));
 };
 const showOutput = (title, text, { subtitle, kind = 'full', size = '' } = {}) =>
     ui.openSheet({
@@ -1083,6 +1099,59 @@ const browseDirectory = async (path) => {
         if (state.directoryRequest === request) state.directoryRequest = null;
     }
 };
+const fileExplorer = mountFileExplorer($('[data-file-explorer]'), {
+    panel: panelMode,
+    request: (body, options) => operate(selectedProfile(), body, options),
+    refreshManager: (directory, targetIsManagedHost) => {
+        if (targetIsManagedHost && state.directory === directory && !state.directoryRequest) browseDirectory(directory);
+    },
+    onClose: () => pageSetups.files(),
+});
+const fileChild = (directory, name) => `${directory.replace(/\/$/, '')}/${name}`;
+const uploadFiles = async (files, button) => {
+    if (!connected() || !state.directoryLoaded || state.directoryRequest || !files.length) return;
+    const { socket, directory } = state;
+    const profile = selectedProfile();
+    let uploaded = 0;
+    button.disabled = true;
+    try {
+        for (const file of files) {
+            if (state.socket !== socket) break;
+            try {
+                await operate(profile, { action: 'files.upload', path: fileChild(directory, file.name), file }, { label: `Upload ${file.name}` });
+                uploaded++;
+            } catch (error) {
+                toast(`${file.name}: ${error?.message ?? String(error)}`);
+            }
+        }
+        if (uploaded === files.length) toast(`${uploaded} ${uploaded === 1 ? 'file' : 'files'} uploaded.`);
+    } finally {
+        button.disabled = false;
+        if (uploaded && state.socket === socket && state.directory === directory && !state.directoryRequest) browseDirectory(directory);
+    }
+};
+const downloadFile = async (path, button) => {
+    if (!connected() || !path) return;
+    const name = path.split('/').pop();
+    button.disabled = true;
+    try {
+        const result = await operate(selectedProfile(), { action: 'files.download', path }, { label: `Download ${name}` });
+        if (typeof result === 'string') {
+            toast(`Downloaded to ${result}`);
+            return;
+        }
+        const url = URL.createObjectURL(result);
+        const link = el('a', { href: url, download: name, hidden: true });
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch (error) {
+        toast(error?.message ?? String(error));
+    } finally {
+        button.disabled = false;
+    }
+};
 const nginxCols = {
     sites: [
         { label: 'Site', w: 'minmax(180px, 1.2fr)', icon: 'globe', m: 1 },
@@ -1095,15 +1164,22 @@ const nginxCols = {
         { label: 'Location', w: 'minmax(180px, 1.4fr)' },
     ],
 };
+const nginxLogRoot = $('[data-nginx-logs]');
+const nginxLogs = mountNginxLogs(nginxLogRoot, (body) => operate(selectedProfile(), body));
 const resetNginx = () => {
     $('[data-nginx-list]').replaceChildren(el('p', { class: 'empty', text: 'Select a server to list configurations.' }));
     $('[data-nginx-summary]').hidden = true;
+    nginxLogs.reset();
 };
 const loadNginx = async () => {
-    if (!connected()) return;
     const socket = state.socket;
     const tab = state.nginxTab;
     const list = $('[data-nginx-list]');
+    list.hidden = tab === 'logs';
+    nginxLogRoot.hidden = tab !== 'logs';
+    if (tab !== 'sites') $('[data-nginx-summary]').hidden = true;
+    if (!connected()) return;
+    if (tab === 'logs') return nginxLogs.load();
     list.replaceChildren(el('p', { class: 'empty', text: 'Loading…' }));
     try {
         const result = await operate(selectedProfile(), tab === 'sites'
@@ -1338,6 +1414,7 @@ const editFile = async (action, path, button) => {
             state.filePath = previewing ? path : data.path;
             state.fileHost = state.active;
             $('[data-file-name]').textContent = state.filePath;
+            $('[data-file-editor-download]').hidden = false;
             const preview = $('[data-file-preview]');
             const editButton = $('[data-file-edit]');
             preview.hidden = !previewing;
@@ -1395,6 +1472,11 @@ $('[data-file-editor]').addEventListener('cancel', async (event) => {
     if (!state.fileRequest && (await canCloseFile())) closeFile();
 });
 document.addEventListener('change', (event) => {
+    if (event.target.matches('[data-file-upload-picker]')) {
+        const files = [...event.target.files];
+        event.target.value = '';
+        uploadFiles(files, $('[data-file-upload]'));
+    }
     const form = event.target.closest('[data-profile-form]');
     if (form && [form.elements.auth, form.elements.useLocalKeys].includes(event.target))
         syncAuthFields(form);
@@ -1427,7 +1509,7 @@ const removeProfile = async (profile) => {
         confirmLabel: 'Delete',
     }))) return;
     try {
-        await changeProfile(profile.id, null);
+        await trackActivity('Remove server', () => changeProfile(profile.id, null));
     } catch (error) {
         toast(error.message);
     }
@@ -1567,7 +1649,7 @@ document.addEventListener('keydown', (event) => {
         openPalette();
     }
     const target = event.target;
-    if (state.view === 'files' && connected() &&
+    if (state.view === 'files' && $('[data-file-explorer]').hidden && connected() &&
         !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing &&
         [...event.key].length === 1 && event.key !== ' ' &&
         !target.closest?.('input, textarea, select, [contenteditable], dialog')) {
@@ -1579,7 +1661,7 @@ document.addEventListener('keydown', (event) => {
         return;
     }
     if (event.key === '/' && !target.closest?.('input, textarea, select, .xterm, .CodeMirror, dialog')) {
-        const filter = $$('[data-screen]:not([hidden]) [data-server-search], [data-screen]:not([hidden]) [data-docker-filter]').find((input) => input.offsetParent);
+        const filter = $$('[data-screen]:not([hidden]) :is([data-server-search], [data-docker-filter], [data-systemd-search], [data-journal-search])').find((input) => input.offsetParent);
         if (filter) {
             event.preventDefault();
             filter.focus();
@@ -1596,13 +1678,13 @@ document.addEventListener('input', (event) => {
 });
 document.addEventListener('click', async (event) => {
     const row = event.target.closest('[data-file-entry], [data-nginx-file]');
-    if (row && !event.target.closest('button')) {
+    const button = event.target.closest('button');
+    if (row && (!button || button.matches('[data-file-open]'))) {
         if (row.dataset.nginxFile) await editFile('files.read', row.dataset.nginxFile, row);
         else if (row.dataset.fileType === 'directory') browseDirectory(`${state.directory.replace(/\/$/, '')}/${row.dataset.fileEntry}`);
-        else editFile('files.preview', `${state.directory.replace(/\/$/, '')}/${row.dataset.fileEntry}`, row);
+        else editFile('files.preview', `${state.directory.replace(/\/$/, '')}/${row.dataset.fileEntry}`, button ?? row);
         return;
     }
-    const button = event.target.closest('button');
     if (!button) return;
     if (button.matches('[data-view]')) {
         if (button.dataset.view === 'docker') views.docker?.setProject?.(null);
@@ -1673,6 +1755,16 @@ document.addEventListener('click', async (event) => {
     if (button.matches('[data-file-path-edit]')) setPathEditing($('[data-file-path-form]').hidden);
     if (button.matches('[data-file-refresh]')) browseDirectory(state.directory);
     if (button.matches('[data-file-new]')) openNewFile();
+    if (button.matches('[data-file-upload]')) {
+        if (state.directoryLoaded && !state.directoryRequest) $('[data-file-upload-picker]').click();
+        else toast('Browse to a directory before uploading files.');
+    }
+    if (button.matches('[data-file-explorer-open]')) {
+        setFab(null);
+        fileExplorer.open(state.directory);
+    }
+    if (button.dataset.fileDownload) downloadFile(fileChild(state.directory, button.dataset.fileDownload), button);
+    if (button.matches('[data-file-editor-download]')) downloadFile(state.filePath, button);
     if (button.dataset.fileDir) browseDirectory(button.dataset.fileDir);
     if (button.matches('[data-file-undo]')) editor.undo();
     if (button.matches('[data-nginx-tab]')) {
@@ -1695,7 +1787,7 @@ document.addEventListener('click', async (event) => {
     if (button.matches('[data-sync-close]')) $('[data-sync-dialog]').close();
     if (button.matches('[data-logout]')) {
         try {
-            await signOut();
+            await trackActivity('Sign out of vault', signOut);
         } catch (error) {
             toast(error.message);
         }
@@ -1727,10 +1819,10 @@ document.addEventListener('submit', async (event) => {
         const button = $('button[type="submit"]', form);
         button.disabled = true;
         try {
-            await signIn(
+            await trackActivity('Sign in to vault', () => signIn(
                 form.elements.server.value,
                 form.elements.password.value,
-            );
+            ));
             $('[data-sync-dialog]').close();
         } catch (error) {
             $('[data-login-error]').textContent = error.message;
@@ -1786,7 +1878,7 @@ document.addEventListener('submit', async (event) => {
                 throw new Error(
                     'Enter the SSH credential for this connection.',
                 );
-            await changeProfile(id, payload);
+            await trackActivity('Save server', () => changeProfile(id, payload));
             $('[data-profile-dialog]').close();
             toast('Server saved.');
         } catch (error) {
@@ -1811,9 +1903,14 @@ $('[data-native-download]').hidden = native || panelMode;
 hydrateIcons();
 syncThemeControls();
 const ctx = {
-    operate: (body) => operate(selectedProfile(), body),
+    operate: (body, options) => operate(selectedProfile(), body, options),
     ui,
     isConnected: connected,
+    openFile: (path, button) => editFile('files.read', path, button),
+    openJournal: (unit) => {
+        views.journal.setUnit(unit);
+        showView('journal');
+    },
     runInTerminal: (command) => {
         if (!connected()) return;
         returnToShell(false);
@@ -1832,6 +1929,8 @@ const ctx = {
 };
 views.host = mountHostView($('[data-view-root="host"]'), ctx);
 views.docker = mountDockerView($('[data-view-root="docker"]'), ctx);
+views.systemd = mountSystemdView($('[data-view-root="systemd"]'), ctx);
+views.journal = mountJournalView($('[data-view-root="journal"]'), ctx);
 if (panelMode) {
     $('[data-app]').hidden = true;
     $('[data-panel-sign-in]').hidden = false;

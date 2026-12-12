@@ -24,6 +24,11 @@
                 <button class="btn" type="button" data-panel-passkey hidden>Use a passkey</button>
                 <p class="error" role="status"></p>
             </form>
+            <footer class="activity-bar" data-activity-bar aria-label="Sign-in activity">
+                <progress max="100" aria-label="Activity progress" hidden></progress>
+                <span data-activity-label role="status">Ready</span>
+                <button type="button" data-activity-open><i data-icon="history"></i>Activity</button>
+            </footer>
         </main>
         <div class="app" data-app>
             <nav class="rail" aria-label="Main navigation">
@@ -54,6 +59,12 @@
                 </button>
                 <button class="rb tip-r" type="button" data-view="nginx" aria-label="Nginx" hidden>
                     <i data-icon="globe"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-view="systemd" aria-label="Systemd" hidden>
+                    <i data-icon="list-checks"></i>
+                </button>
+                <button class="rb tip-r" type="button" data-view="journal" aria-label="Journal" hidden>
+                    <i data-icon="scroll-text"></i>
                 </button>
                 <button class="rb tip-r" type="button" data-view="firewall" aria-label="Firewall" hidden>
                     <i data-icon="shield"></i>
@@ -150,6 +161,8 @@
                         </div>
                     </section>
                     <section data-screen="host" data-view-root="host" hidden></section>
+                    <section data-screen="systemd" data-view-root="systemd" hidden></section>
+                    <section data-screen="journal" data-view-root="journal" hidden></section>
                     <section class="tscreen" data-screen="terminal" hidden>
                         <div class="term">
                             <div class="term-tb">
@@ -193,7 +206,7 @@
                         <div class="cgrid" data-resource-list></div>
                     </section>
                     <section data-screen="files" hidden>
-                        <div class="card fcard">
+                        <div class="card fcard" data-file-manager>
                             <div class="fbar">
                                 <button class="ib" type="button" data-file-parent title="Up one level" aria-label="Parent directory">
                                     <i data-icon="arrow-up"></i>
@@ -210,6 +223,13 @@
                                 <button class="ib" type="button" data-file-refresh title="Refresh" aria-label="Refresh">
                                     <i data-icon="refresh-cw"></i>
                                 </button>
+                                <button class="ib" type="button" data-file-upload title="Upload files" aria-label="Upload files">
+                                    <i data-icon="upload"></i>
+                                </button>
+                                <input type="file" multiple data-file-upload-picker hidden />
+                                <button class="ib" type="button" data-file-explorer-open title="Open rsync explorer" aria-label="Open rsync explorer">
+                                    <i data-icon="columns-2"></i>
+                                </button>
                                 <button class="ib tbb" type="button" data-file-new title="New file" aria-label="New file">
                                     <i data-icon="file-plus"></i>
                                 </button>
@@ -222,12 +242,14 @@
                                 <p class="empty">Enter a path to browse files.</p>
                             </div>
                         </div>
+                        <div data-file-explorer hidden></div>
                     </section>
                     <dialog class="file-editor" data-file-editor aria-labelledby="file-editor-name" hidden>
                         <div class="fe-h">
                             <span class="hi"><i data-icon="file-code"></i></span>
                             <strong id="file-editor-name" data-file-name></strong>
                             <button class="btn pri" type="button" data-file-edit hidden><i data-icon="pencil"></i><span>Edit</span></button>
+                            <button class="ib" type="button" data-file-editor-download title="Download file" aria-label="Download file" hidden><i data-icon="download"></i></button>
                             <button class="ib" type="button" data-file-undo title="Undo" aria-label="Undo"><i data-icon="undo-2"></i></button>
                             <button class="btn pri" type="button" data-operation="files.write"><i data-icon="save"></i><span>Save</span></button>
                             <button class="ib" type="button" data-file-close title="Close" aria-label="Close"><i data-icon="x"></i></button>
@@ -252,11 +274,13 @@
                         </div>
                         <div class="g2" data-nginx-summary hidden></div>
                         <div class="card">
-                            <div class="tabs" role="tablist" aria-label="Nginx configuration">
+                            <div class="tabs" role="tablist" aria-label="Nginx">
                                 <button type="button" role="tab" aria-selected="true" data-nginx-tab="sites"><i data-icon="globe"></i>Sites</button>
                                 <button type="button" role="tab" aria-selected="false" data-nginx-tab="templates"><i data-icon="file-code"></i>Templates</button>
+                                <button type="button" role="tab" aria-selected="false" data-nginx-tab="logs"><i data-icon="scroll-text"></i>Logs</button>
                             </div>
                             <div data-nginx-list><p class="empty">Select a server to list configurations.</p></div>
+                            <div data-nginx-logs hidden></div>
                         </div>
                     </section>
                     <section data-screen="firewall" hidden>
@@ -333,6 +357,11 @@
                 </div>
             </main>
             <button class="fab" type="button" data-fab hidden></button>
+            <footer class="activity-bar" data-activity-bar aria-label="Workspace activity">
+                <progress max="100" aria-label="Activity progress" hidden></progress>
+                <span data-activity-label role="status">Ready</span>
+                <button type="button" data-activity-open><i data-icon="history"></i>Activity</button>
+            </footer>
             <nav class="bnav" aria-label="Main navigation" hidden>
                 <button type="button" data-view="host" aria-label="Overview">
                     <span><i data-icon="gauge"></i></span>

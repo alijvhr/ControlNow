@@ -1,0 +1,116 @@
+.v-systemd .systemd-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.v-systemd .systemd-toolbar .search {
+    flex: 1 1 180px;
+    min-inline-size: 0;
+}
+
+.v-systemd .systemd-select {
+    min-block-size: 36px;
+    max-inline-size: 100%;
+    padding-inline: 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--ink);
+}
+
+.v-systemd .systemd-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+.v-systemd .systemd-unit-link {
+    display: block;
+    text-align: start;
+    max-inline-size: 100%;
+    padding: 6px 0;
+    background: transparent;
+    color: var(--ink);
+    border: 0;
+    cursor: pointer;
+}
+
+.v-systemd .systemd-unit-link:hover {
+    color: var(--accent);
+}
+
+.v-systemd .systemd-unit-link > * {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.v-systemd .systemd-unit-link small {
+    color: var(--muted);
+}
+
+.v-systemd.systemd-detail,
+.v-systemd .systemd-files,
+.v-systemd .systemd-unit-state {
+    display: grid;
+    gap: 8px;
+    min-inline-size: 0;
+}
+
+.v-systemd.systemd-detail {
+    gap: 16px;
+}
+
+.v-systemd.systemd-detail p,
+.v-systemd .systemd-files h3 {
+    margin: 0;
+}
+
+.v-systemd .systemd-file > span {
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: start;
+}
+
+.v-systemd .v-err {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.v-journal .journal-results {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    min-inline-size: 0;
+}
+
+.v-journal .journal-row {
+    padding: 10px 12px;
+}
+
+.v-journal .journal-row + .journal-row {
+    border-block-start: 1px solid var(--line);
+}
+
+.v-journal .journal-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    color: var(--muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.v-journal .journal-message {
+    margin: 6px 0 0;
+    color: var(--ink);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 12px/1.55 var(--mono);
+    unicode-bidi: plaintext;
+}

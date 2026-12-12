@@ -1,9 +1,10 @@
+use crate::rsync::{self, CopyRequest, LocalDirectory};
 use crate::ssh::{self, FileAction, FileResult, Profile};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use russh::ChannelMsg;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc, time::Duration};
-use tauri::{State, ipc::Channel};
+use tauri::{AppHandle, Manager, State, ipc::Channel};
 use tokio::sync::{Mutex, mpsc};
 
 #[derive(Default)]
@@ -24,6 +25,18 @@ enum Event {
     Output { data: String },
     Error { message: String },
     Closed,
+}
+
+#[derive(Serialize)]
+struct TransferProgress {
+    completed: u64,
+    total: u64,
+}
+
+fn report_transfer(progress: &Channel<TransferProgress>) -> impl Fn(u64, u64) + '_ {
+    |completed, total| {
+        progress.send(TransferProgress { completed, total }).ok();
+    }
 }
 
 #[tauri::command]
@@ -55,6 +68,61 @@ async fn ssh_file_preview(profile: Profile, path: String) -> Result<tauri::ipc::
         .await
         .map_err(|_| "The file preview timed out.".to_string())??;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+async fn ssh_file_upload(
+    profile: Profile,
+    path: String,
+    data: String,
+    progress: Channel<TransferProgress>,
+) -> Result<(), String> {
+    if data.len() > ssh::MAX_PREVIEW.div_ceil(3) * 4 {
+        return Err("File exceeds 100 MiB.".into());
+    }
+    let bytes = STANDARD.decode(data).map_err(ssh::error)?;
+    ssh::upload_file(&profile, &path, bytes, report_transfer(&progress)).await
+}
+
+#[tauri::command]
+async fn ssh_file_download(
+    app: AppHandle,
+    profile: Profile,
+    path: String,
+    progress: Channel<TransferProgress>,
+) -> Result<String, String> {
+    let directory = app
+        .path()
+        .download_dir()
+        .or_else(|_| {
+            if cfg!(mobile) {
+                app.path().app_data_dir()
+            } else {
+                app.path().home_dir()
+            }
+            .map(|path| path.join("Downloads"))
+        })
+        .map_err(ssh::error)?;
+    let destination =
+        ssh::download_file(&profile, &path, &directory, report_transfer(&progress)).await?;
+    Ok(destination.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn local_file_list(path: Option<String>) -> Result<LocalDirectory, String> {
+    rsync::local_list(path).await
+}
+
+#[tauri::command]
+async fn ssh_rsync(
+    profile: Profile,
+    request: CopyRequest,
+    progress: Channel<TransferProgress>,
+) -> Result<(), String> {
+    if cfg!(mobile) {
+        return Err("Rsync copies require the desktop app with rsync installed. Use File manager to upload or download files on this device.".into());
+    }
+    rsync::copy(&profile, request, report_transfer(&progress)).await
 }
 
 #[tauri::command]
@@ -175,6 +243,10 @@ pub fn run() {
             ssh_exec,
             ssh_files,
             ssh_file_preview,
+            ssh_file_upload,
+            ssh_file_download,
+            local_file_list,
+            ssh_rsync,
             ssh_start,
             ssh_input,
             ssh_close,

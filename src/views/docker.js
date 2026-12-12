@@ -120,7 +120,7 @@ export const mountDockerView = (root, ctx) => {
         err.hidden = !text;
         err.textContent = text ? `Docker: ${text}` : '';
     };
-    const op = (body) => ctx.operate(body);
+    const op = (body, background = false) => ctx.operate(body, { background });
 
     /* ---- container rows (updated in place so focus and scroll survive polling) ---- */
     const rowActions = (c, r) => {
@@ -367,7 +367,7 @@ export const mountDockerView = (root, ctx) => {
         const id = state.sel;
         if (!id || state.itab !== 'logs') return;
         try {
-            const r = await op({ action: 'docker.logs', container: id, lines: 60 });
+            const r = await op({ action: 'docker.logs', container: id, lines: 60 }, true);
             if (e !== epoch) return;
             state.logText = { id, output: r.output ?? '' };
             if (state.itab === 'logs') renderInspectors();
@@ -407,9 +407,9 @@ export const mountDockerView = (root, ctx) => {
 
     /* ---- polling ---- */
     const AUX = { images: ['docker.images', 'images'], volumes: ['docker.volumes', 'volumes'], networks: ['docker.networks', 'networks'] };
-    const loadAux = async (e, keys) => {
+    const loadAux = async (e, keys, background = false) => {
         await Promise.all(keys.map(async (key) => {
-            const r = await op({ action: AUX[key][0] });
+            const r = await op({ action: AUX[key][0] }, background);
             if (e !== epoch) return;
             state[AUX[key][1]] = r.items ?? [];
             state.loaded.add(key);
@@ -445,7 +445,7 @@ export const mountDockerView = (root, ctx) => {
             }
         };
         await guard(async () => {
-            const r = await op({ action: 'docker.list' });
+            const r = await op({ action: 'docker.list' }, true);
             if (e !== epoch) return;
             state.list = r.items ?? [];
             state.loaded.add('list');
@@ -457,7 +457,7 @@ export const mountDockerView = (root, ctx) => {
         render();
         if (state.tab === 'containers') {
             await guard(async () => {
-                const r = await op({ action: 'docker.stats' });
+                const r = await op({ action: 'docker.stats' }, true);
                 if (e !== epoch) return;
                 ingestStats(r.items ?? []);
             });
@@ -466,7 +466,7 @@ export const mountDockerView = (root, ctx) => {
         }
         state.tick += 1;
         const keys = state.tab === 'containers' ? (state.tick % 5 === 1 ? Object.keys(AUX) : []) : [state.tab];
-        await guard(() => loadAux(e, keys));
+        await guard(() => loadAux(e, keys, true));
         if (e !== epoch) return;
         if (keys.length) render();
         await fetchLogs(e);
@@ -505,9 +505,9 @@ export const mountDockerView = (root, ctx) => {
         const body = el('div', { class: 'v-view logs-sheet' }, el('div', { class: 'toolbar' }, input, el('label', { class: 'follow' }, follow, 'Follow')), box);
         let output = 'Loading…';
         const paint = () => paintLines(box, output, { filter: input.value, max: 500 });
-        const load = async () => {
+        const load = async (background = false) => {
             try {
-                output = (await op({ action: 'docker.logs', container: c.id, lines: 500 })).output ?? '';
+                output = (await op({ action: 'docker.logs', container: c.id, lines: 500 }, background)).output ?? '';
             } catch (error) {
                 output = `Could not read logs: ${message(error)}`;
             }
@@ -517,7 +517,7 @@ export const mountDockerView = (root, ctx) => {
             if (e !== epoch || !body.isConnected) {
                 clearInterval(timer);
                 timers.delete(timer);
-            } else if (follow.checked) load();
+            } else if (follow.checked) load(true);
         }, POLL_MS);
         timers.add(timer);
         input.addEventListener('input', paint);

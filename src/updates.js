@@ -3,6 +3,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { check } from '@tauri-apps/plugin-updater';
+import { trackActivity } from './activity.js';
 
 export const initializeUpdates = async (canCloseFile) => {
     const platform = await invoke('desktop_updates_available').catch(() => null);
@@ -38,9 +39,18 @@ export const initializeUpdates = async (canCloseFile) => {
             if (update) {
                 if (!(await canCloseFile())) return;
                 status.textContent = `Downloading ControlNow ${update.version}…`;
-                await update.downloadAndInstall(({ event }) => {
-                    if (event === 'Finished') status.textContent = 'Installing update…';
-                }, { timeout: 120000, restartAfterInstall: true });
+                await trackActivity('Install ControlNow update', (report) => {
+                    let total;
+                    let received = 0;
+                    return update.downloadAndInstall(({ event, data }) => {
+                        if (event === 'Started') total = data.contentLength;
+                        if (event === 'Progress') {
+                            received += data.chunkLength;
+                            report(received, total);
+                        }
+                        if (event === 'Finished') status.textContent = 'Installing update…';
+                    }, { timeout: 120000, restartAfterInstall: true });
+                });
                 run.hidden = true;
                 if (platform === 'windows') return;
                 status.textContent = 'Update installed. Restarting ControlNow…';
@@ -52,7 +62,7 @@ export const initializeUpdates = async (canCloseFile) => {
                 return;
             }
             status.textContent = 'Checking for updates…';
-            update = await check({ timeout: 15000 });
+            update = await trackActivity('Check for ControlNow updates', () => check({ timeout: 15000 }));
             status.textContent = update
                 ? `ControlNow ${update.version} is available. Installing it will close the app.`
                 : 'ControlNow is up to date.';

@@ -78,7 +78,8 @@ export const mountHostView = (root, ctx) => {
                 card('pad', el('div', { class: 'ch-h' }, el('span', { class: 'grow' }, lbl('globe', 'IP addresses')), ipToggle), ipBody)),
             el('div', { class: 'g21' },
                 card('', el('div', { class: 'sec' }, el('span', { class: 'grow' }, lbl('cpu', 'Top processes')), ib('refresh-cw', 'Refresh', { 'data-host-act': 'refresh' }, 'sm')), procBody),
-                card('', el('div', { class: 'sec' }, el('span', { class: 'grow' }, lbl('list-checks', 'Services')), svcBadge), svcBody))),
+                card('', el('div', { class: 'sec' }, el('span', { class: 'grow' }, lbl('list-checks', 'Services')), svcBadge,
+                    ib('settings-2', 'Manage systemd units', { 'data-host-act': 'systemd' }, 'sm')), svcBody))),
     );
     root.querySelectorAll('[data-host-win]').forEach((s) => (s.value = '2m'));
 
@@ -230,8 +231,8 @@ export const mountHostView = (root, ctx) => {
         state.prev = { cpu: m.cpu, net: m.network, t: now };
         state.m = m;
     };
-    const slow = async (e) => {
-        const ask = (body) => ctx.operate(body);
+    const slow = async (e, background = true) => {
+        const ask = (body) => ctx.operate(body, { background });
         const [procs, services, list, images] = await Promise.allSettled([ask({ action: 'host.processes' }), ask({ action: 'host.services' }), ask({ action: 'docker.list' }), ask({ action: 'docker.images' })]);
         if (e !== epoch) return;
         if (procs.status === 'fulfilled') state.procs = procs.value?.items ?? [];
@@ -244,7 +245,7 @@ export const mountHostView = (root, ctx) => {
     const poll = async () => {
         const e = epoch;
         try {
-            const m = await ctx.operate({ action: 'host.metrics' });
+            const m = await ctx.operate({ action: 'host.metrics' }, { background: true });
             if (e !== epoch) return;
             ingest(m);
             showError(e, '');
@@ -270,11 +271,12 @@ export const mountHostView = (root, ctx) => {
     };
     const actions = {
         docker: () => ctx.go('docker'),
+        systemd: () => ctx.go('systemd'),
         ips: () => {
             state.ips = !state.ips;
             renderIps();
         },
-        refresh: () => slow(epoch),
+        refresh: () => slow(epoch, false),
         kill: async (node) => {
             const { pid, cmd } = node.dataset;
             const ok = await ctx.ui.confirmAction({ title: `Kill process ${pid}?`, message: cmd, confirmLabel: 'Kill', danger: true });

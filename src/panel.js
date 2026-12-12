@@ -1,4 +1,6 @@
 /* Contract: same-origin authenticated access to the single-host Linux panel. */
+import { resetActivity, trackActivity } from './activity.js';
+
 export const panelMode = document.querySelector('meta[name="controlnow-mode"]')?.content === 'panel';
 const sessionEvents = new EventTarget();
 
@@ -21,6 +23,23 @@ export async function panelRequest(path, body, options) {
     if (path === '/files/preview') return response.arrayBuffer();
     if (path.endsWith('/start')) return response;
     return response.json();
+}
+
+export function panelUpload(path, file, onProgress) {
+    return new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open('POST', `/api/panel/files/upload?${new URLSearchParams({ path })}`);
+        request.responseType = 'json';
+        request.setRequestHeader('Content-Type', 'application/octet-stream');
+        request.upload.addEventListener('progress', (event) => onProgress?.(event.loaded, file.size));
+        request.addEventListener('load', () => {
+            if (request.status === 401) sessionEvents.dispatchEvent(new Event('expired'));
+            if (request.status >= 200 && request.status < 300) resolve(request.response);
+            else reject(new Error(request.response?.error || `Upload failed (${request.status}).`));
+        });
+        request.addEventListener('error', () => reject(new Error('Could not upload the file.')));
+        request.send(file);
+    });
 }
 
 export function panelTerminal(cols, rows, receive, vmName) {
@@ -120,8 +139,9 @@ export function mountPanel(onSession) {
     };
 
     function show(info) {
-        session = info;
         const signedIn = Boolean(info.profile);
+        if (session?.profile && !signedIn) resetActivity();
+        session = info;
         loginScreen.hidden = signedIn;
         app.hidden = !signedIn;
         passkey.hidden = !canUsePasskeys || !info.passkeys;
@@ -134,7 +154,7 @@ export function mountPanel(onSession) {
             password.focus();
         }
     }
-    async function action(section, callback) {
+    async function action(section, label, callback) {
         const message = section.querySelector('[role="status"]');
         if (section.getAttribute('aria-busy') === 'true') return;
         const buttons = [...section.querySelectorAll('button')];
@@ -142,7 +162,7 @@ export function mountPanel(onSession) {
         buttons.forEach((button) => { button.disabled = true; });
         message.textContent = '';
         try {
-            show(await callback());
+            show(await trackActivity(label, callback));
         } catch (error) {
             message.textContent = error.message;
         } finally {
@@ -152,16 +172,16 @@ export function mountPanel(onSession) {
     }
     form.addEventListener('submit', (event) => {
         event.preventDefault();
-        action(form, async () => {
+        action(form, 'Sign in to panel', async () => {
             const value = password.value;
             password.value = '';
             return panelRequest('/login', { password: value });
         });
     });
-    passkey.addEventListener('click', () => action(form, async () =>
+    passkey.addEventListener('click', () => action(form, 'Sign in with passkey', async () =>
         panelRequest('/passkey/login', await assertPasskey(await panelRequest('/passkey/login-options', {}))),
     ));
-    add.addEventListener('click', () => action(access, async () => {
+    add.addEventListener('click', () => action(access, 'Register passkey', async () => {
         if (!enrollment) {
             enrollment = await beginPasskeyEnrollment();
             add.textContent = 'Confirm passkey';
@@ -174,10 +194,10 @@ export function mountPanel(onSession) {
     clear.addEventListener('click', () => {
         if (window.confirm('Remove all registered passkeys for this panel?')) {
             resetEnrollment();
-            action(access, () => panelRequest('/passkey/clear', {}));
+            action(access, 'Remove passkeys', () => panelRequest('/passkey/clear', {}));
         }
     });
-    access.querySelector('[data-panel-logout]').addEventListener('click', () => action(access, async () => {
+    access.querySelector('[data-panel-logout]').addEventListener('click', () => action(access, 'Sign out of panel', async () => {
         await panelRequest('/logout', {});
         return { profile: null, passkeys: session.passkeys };
     }));
@@ -187,5 +207,5 @@ export function mountPanel(onSession) {
             form.querySelector('[role="status"]').textContent = 'Your session expired. Sign in again.';
         }
     });
-    action(form, () => panelRequest('/session'));
+    action(form, 'Check panel session', () => panelRequest('/session'));
 }
