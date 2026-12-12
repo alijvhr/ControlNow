@@ -21,6 +21,7 @@ const fresh = () => ({
     m: null,
     procs: [],
     services: [],
+    filesystems: null,
     docker: null,
     win: { cpu: '2m', ram: '2m', swap: '2m', disk: '2m', spd: '2m', con: '2m' },
     ips: false,
@@ -59,6 +60,7 @@ export const mountHostView = (root, ctx) => {
     const procBody = slot();
     const svcBody = slot('hsvc-list');
     const svcBadge = slot('hsvc-badge');
+    const storageBody = slot();
     const ipToggle = ib('eye', 'Reveal addresses', { 'data-host-act': 'ips', 'aria-pressed': 'false' }, 'sm');
     const dockerCard = card('pad hcard-link', lbl('container', 'Docker'), dockerBody);
     dockerCard.setAttribute('role', 'button');
@@ -69,6 +71,7 @@ export const mountHostView = (root, ctx) => {
         err,
         el('div', { class: 'page' },
             el('div', { class: 'g4' }, ...CARDS.map(metricCard)),
+            card('', el('div', { class: 'sec' }, lbl('hard-drive', 'Mounted filesystems')), storageBody),
             el('div', { class: 'g21' },
                 card('pad', el('div', { class: 'ch-h' }, el('div', { class: 'grow' }, lbl('activity', 'Overall speed'), el('div', { class: 'sub', text: 'interface total' })), speed.legend, winSelect('spd')), speed.chart, speed.totals),
                 card('pad hcol', el('div', { class: 'ch-h' }, el('span', { class: 'grow' }, lbl('network', 'Connections')), winSelect('con')), conn.body)),
@@ -162,6 +165,32 @@ export const mountHostView = (root, ctx) => {
         { label: 'PID', w: '64px', icon: 'hash' }, { label: 'User', w: '86px' }, { label: 'CPU', w: '110px', icon: 'cpu' }, { label: 'Mem', w: '60px' },
         { label: 'Command', w: 'minmax(0,1fr)', icon: 'terminal', m: true }, { label: '', w: '40px' },
     ];
+    const storageCols = [
+        { label: 'Mount', w: 'minmax(0, 3fr)', m: true },
+        { label: 'Usage', w: 'minmax(0, 2fr)', m: true },
+        { label: 'Available', w: 'minmax(0, 1fr)' },
+    ];
+    const renderStorage = () => {
+        const result = state.filesystems;
+        if (!result?.items?.length) {
+            const message = result?.error ?? (result ? 'No mounted filesystems found' : 'Loading filesystems…');
+            storageBody.replaceChildren(empty('hard-drive', message));
+            return;
+        }
+        const { root: table, tl } = makeTable(storageCols);
+        result.items.forEach(({ mount, source, type, size, used, available, usage }) => {
+            const device = `${source} · ${type}`;
+            tl.append(tr([
+                el('div', {},
+                    el('div', { class: 't1 mono', text: mount, title: mount }),
+                    el('div', { class: 't2', text: device, title: device }),
+                    el('div', { class: 'msub', text: `${available} available` })),
+                el('div', { class: 'mt' }, el('span', { text: `${usage}% · ${used} / ${size}` }), bar(usage)),
+                el('span', { class: 'mono', text: available }),
+            ], storageCols));
+        });
+        storageBody.replaceChildren(table);
+    };
     const renderProcs = () => {
         if (!state.procs.length) return procBody.replaceChildren(empty('cpu', 'No data yet'));
         const { root: table, tl } = makeTable(procCols, 560);
@@ -198,6 +227,7 @@ export const mountHostView = (root, ctx) => {
     };
     const renderAll = () => {
         renderLive();
+        renderStorage();
         renderDocker();
         renderProcs();
         renderServices();
@@ -233,11 +263,13 @@ export const mountHostView = (root, ctx) => {
     };
     const slow = async (e, background = true) => {
         const ask = (body) => ctx.operate(body, { background });
-        const [procs, services, list, images] = await Promise.allSettled([ask({ action: 'host.processes' }), ask({ action: 'host.services' }), ask({ action: 'docker.list' }), ask({ action: 'docker.images' })]);
+        const [procs, services, list, images, filesystems] = await Promise.allSettled([ask({ action: 'host.processes' }), ask({ action: 'host.services' }), ask({ action: 'docker.list' }), ask({ action: 'docker.images' }), ask({ action: 'host.filesystems' })]);
         if (e !== epoch) return;
         if (procs.status === 'fulfilled') state.procs = procs.value?.items ?? [];
         if (services.status === 'fulfilled') state.services = services.value?.items ?? [];
         if (list.status === 'fulfilled') state.docker = { list: list.value?.items ?? [], images: images.status === 'fulfilled' ? (images.value?.items ?? []).length : state.docker?.images };
+        state.filesystems = filesystems.status === 'fulfilled' ? filesystems.value : { error: 'Could not read filesystem usage' };
+        renderStorage();
         renderProcs();
         renderServices();
         renderDocker();

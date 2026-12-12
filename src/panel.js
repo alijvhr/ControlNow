@@ -14,6 +14,9 @@ export async function panelRequest(path, body, options) {
         ...options,
     });
     if (!response.ok) {
+        if (response.status === 404 && /^\/terminal\/[^/]+\/container\/start$/.test(path)) {
+            throw new Error('Update ControlNow Server to open container terminals.');
+        }
         if (response.status === 401 && /^\/(operate|terminal\/|files\/)/.test(path)) {
             sessionEvents.dispatchEvent(new Event('expired'));
         }
@@ -42,11 +45,12 @@ export function panelUpload(path, file, onProgress) {
     });
 }
 
-export function panelTerminal(cols, rows, receive, vmName) {
+export function panelTerminal(cols, rows, receive, { vmName, containerId }) {
     const path = `/terminal/${crypto.randomUUID()}`;
     const controller = new AbortController();
     const start = async () => {
-        const response = await panelRequest(`${path}/start`, { cols, rows, vmName }, { signal: controller.signal });
+        const startPath = containerId ? `${path}/container/start` : `${path}/start`;
+        const response = await panelRequest(startPath, { cols, rows, vmName, containerId }, { signal: controller.signal });
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let remaining = '';
         let closed = false;

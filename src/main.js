@@ -25,6 +25,7 @@ import { initializeUpdates } from './updates.js';
 import { trackActivity } from './activity.js';
 import { mountPanel, panelMode } from './panel.js';
 import { showFilePreview } from './file-preview.js';
+import { openTerminalSnippets } from './terminal-snippets.js';
 import * as ui from './ui.js';
 import { hydrateIcons, icon } from './icons.js';
 import { btn, dot, el, empty, ib, makeTable, pill, tr } from './views/kit.js';
@@ -260,7 +261,7 @@ const fileIcons = { directory: 'folder', file: 'file-text', symlink: 'link' };
 const fileCols = [
     { label: 'Name', w: 'minmax(180px, 1fr)', icon: 'file', m: 1 },
     { label: 'Type', w: '110px' },
-    { label: '', w: '46px', m: 1 },
+    { label: '', w: '88px', m: 1 },
 ];
 const renderFileEntries = () => {
     if (!state.directoryLoaded) return;
@@ -274,16 +275,20 @@ const renderFileEntries = () => {
     const { root, tl } = makeTable(fileCols);
     entries.forEach((entry) => {
         const openable = ['directory', 'file'].includes(entry.type);
+        const size = fileExplorer.sizeFor(fileChild(state.directory, entry.name));
+        const detail = [entry.type, size].filter(Boolean).join(' · ');
         const name = el(openable ? 'button' : 'div', openable ? { class: 't1 file-entry-open', type: 'button', 'data-file-open': true } : { class: 't1' },
             el('span', { class: `fic${entry.type === 'directory' ? ' dir' : ''}` }, icon(fileIcons[entry.type] ?? 'file')),
             el('span', { text: entry.name }));
         tl.append(tr([
-            el('div', null, name, el('div', { class: 'msub' }, el('span', { text: entry.type }))),
-            el('span', { class: 'dim', text: entry.type }),
-            entry.type === 'file' ? ib('download', `Download ${entry.name}`, { 'data-file-download': entry.name }) : null,
+            el('div', null, name, el('div', { class: 'msub' }, el('span', { text: detail }))),
+            el('span', { class: 'dim', text: detail }),
+            el('div', { class: 'file-explorer-actions' },
+                entry.type === 'file' ? ib('download', `Download ${entry.name}`, { 'data-file-download': entry.name }) : null,
+                openable || entry.type === 'symlink' ? fileExplorer.entryActions(entry) : null),
         ], fileCols, openable
             ? { 'data-file-entry': entry.name, 'data-file-type': entry.type }
-            : { 'aria-disabled': 'true' }));
+            : {}));
     });
     list.replaceChildren(root);
 };
@@ -404,7 +409,7 @@ const showView = (view) => {
         setTimeout(() => {
             if (state.view !== 'terminal') return;
             fitTerminal();
-            if (panelMode && !state.vmConsole) state.socket?.restartShell();
+            if (panelMode && activeTerminalSocket() === state.socket) state.socket?.restartShell?.();
         }, 0);
     if (view === 'files') {
         if (!state.directoryLoaded && !state.directoryRequest)
@@ -460,29 +465,33 @@ document.addEventListener('themechange', () =>
         instance.options.theme = terminalTheme();
     }),
 );
-let terminal;
-let fit;
-const attachShell = (socket) => {
-    terminal = socket.terminal;
-    fit = socket.fit;
-    socket.element.hidden = false;
+const activeTerminalSocket = () => state.socket?.activeTab ?? state.socket;
+const activeTerminal = () => activeTerminalSocket()?.terminal;
+const terminalTabs = () => state.socket ? [state.socket, ...state.socket.tabs] : [];
+const renderTerminalTabs = () => {
+    const active = activeTerminalSocket();
+    $('[data-terminal-tabs]').replaceChildren(...terminalTabs().map((socket, index) =>
+        el('div', { class: 'terminal-tab' },
+            el('button', {
+                type: 'button', 'data-terminal-tab': index, 'aria-pressed': String(active === socket),
+                title: socket.title, text: socket.title,
+            }),
+            ...(index ? [ib('x', `Close ${socket.title}`, { 'data-terminal-close': index })] : []),
+        ),
+    ));
+    $('[data-terminal-label]').textContent = active?.title ?? 'TERMINAL · DISCONNECTED';
+    $('[data-panel-restart-shell]').hidden = !active?.restartShell || active.starting || active.shellReady;
 };
-const vmTerminal = makeTerminal();
-const vmFit = new FitAddon();
-vmTerminal.loadAddon(vmFit);
-vmTerminal.open($('[data-vm-terminal]'));
-const activeTerminal = () => state.vmConsole ? vmTerminal : terminal;
-const returnToShell = (focus = true) => {
-    const console = state.vmConsole;
-    state.vmConsole = null;
-    console?.close?.().catch(() => {});
-    $('[data-vm-terminal]').hidden = true;
-    $('[data-terminal]').hidden = false;
-    $('[data-terminal-shell]').hidden = true;
-    $('[data-terminal-label]').textContent = `TERMINAL · ${selectedProfile()?.name ?? ''}`;
-    if (focus && state.view === 'terminal') {
-        fit.fit();
-        terminal.focus();
+const activateTerminal = (socket, focus = true) => {
+    if (!socket || !state.socket) return;
+    state.socket.activeTab = socket;
+    terminalTabs().forEach((tab) => { tab.element.hidden = tab !== socket; });
+    resetTerminalModifiers();
+    renderTerminalTabs();
+    if (state.view === 'terminal') {
+        fitTerminal();
+        if (panelMode && socket === state.socket) socket.restartShell?.();
+        if (focus) socket.terminal.focus();
     }
 };
 const resetTerminalModifiers = () => {
@@ -494,29 +503,27 @@ const resetTerminalModifiers = () => {
 const disposeShell = (socket) => {
     if (socket.disposed) return;
     socket.disposed = true;
+    socket.tabs?.forEach(disposeShell);
     clearTimeout(socket.idleTimer);
     clearInterval(socket.inventoryTimer);
-    state.parkedShells.delete(socket.profile.id);
+    if (state.parkedShells.get(socket.profile.id) === socket) state.parkedShells.delete(socket.profile.id);
     socket.close?.().catch(() => {});
     terminals.delete(socket.terminal);
     socket.terminal.dispose();
     socket.element.remove();
 };
 const clearHost = (message = '', retainShell = false) => {
-    returnToShell(false);
     resetTerminalModifiers();
     const socket = state.socket;
     if (socket && retainShell && socket.ready && socket.expiresAt > Date.now()) {
         clearInterval(socket.inventoryTimer);
-        socket.element.hidden = true;
+        terminalTabs().forEach((tab) => { tab.element.hidden = true; });
         state.parkedShells.set(socket.profile.id, socket);
     } else if (socket) disposeShell(socket);
     state.socket = null;
-    terminal = null;
-    fit = null;
     $('[data-host-trust]').close();
     state.connectionMessage = message;
-    $('[data-terminal-label]').textContent = 'TERMINAL · DISCONNECTED';
+    renderTerminalTabs();
     resetFiles();
     state.resources.clear();
     state.vmDetail = null;
@@ -535,14 +542,15 @@ const clearHost = (message = '', retainShell = false) => {
 };
 const sendTerminalInput = (socket, input) => {
     if (!socket?.ready || socket.disposed) return;
-    if (panelMode && socket === state.socket && !socket.shellReady) return;
+    if (socket.restartShell && !socket.shellReady) return;
+    const transport = socket.send;
     socket.pendingInput = (socket.pendingInput ?? Promise.resolve())
         .then(() => {
-            if (socket.ready && !socket.disposed) return socket.send(input);
+            if (socket.ready && !socket.disposed && socket.send === transport) return transport(input);
         })
         .catch((error) => toast(String(error)));
 };
-const terminalInput = (input) => sendTerminalInput(state.vmConsole ?? state.socket, input);
+const terminalInput = (input) => sendTerminalInput(activeTerminalSocket(), input);
 const bindTerminal = (instance, getSocket) => {
     instance.onData((input) => {
         const socket = getSocket();
@@ -569,8 +577,7 @@ const bindTerminal = (instance, getSocket) => {
     }));
     instance.onResize(({ cols, rows }) => sendTerminalInput(getSocket(), { kind: 'resize', cols, rows }));
 };
-bindTerminal(vmTerminal, () => state.vmConsole);
-const createShell = (profile) => {
+const createShell = (profile, title) => {
     const terminal = makeTerminal();
     const fit = new FitAddon();
     const element = document.createElement('div');
@@ -578,7 +585,7 @@ const createShell = (profile) => {
     $('[data-terminal]').append(element);
     terminal.loadAddon(fit);
     terminal.open(element);
-    const socket = { profile, terminal, fit, element };
+    const socket = { profile, title, terminal, fit, element };
     bindTerminal(terminal, () => socket);
     return socket;
 };
@@ -590,8 +597,22 @@ const applyTerminalFont = (size) => {
     fitTerminal();
 };
 const terminalTool = async (tool) => {
+    const socket = activeTerminalSocket();
     const instance = activeTerminal();
     if (!instance) return;
+    if (tool === 'snippets') {
+        openTerminalSnippets((command) => {
+            if (activeTerminalSocket() !== socket || !socket.ready || (socket.restartShell && !socket.shellReady)) {
+                toast('Open a shell before inserting a snippet.');
+                return false;
+            }
+            resetTerminalModifiers();
+            instance.paste(command);
+            queueMicrotask(() => instance.focus());
+            return true;
+        });
+        return;
+    }
     if (tool === 'copy') {
         const text = instance.getSelection();
         if (!text) return toast('Select text in the terminal first.');
@@ -599,8 +620,9 @@ const terminalTool = async (tool) => {
         return;
     }
     if (tool === 'paste') {
-        const text = await navigator.clipboard.readText().catch(() => null);
+        const text = await navigator.clipboard?.readText().catch(() => null);
         if (text == null) return toast('Clipboard access was denied.');
+        if (activeTerminalSocket() !== socket) return;
         instance.paste(text);
     }
     if (tool === 'smaller') applyTerminalFont(terminalFont - 1);
@@ -612,47 +634,57 @@ const fitTerminal = () => {
     if (state.view !== 'terminal') return;
     if (window.visualViewport && window.matchMedia('(max-width: 760px)').matches)
         $('.app').style.setProperty('--app-height', `${window.visualViewport.height}px`);
-    (state.vmConsole ? vmFit : fit).fit();
+    activeTerminalSocket()?.fit.fit();
 };
 window.addEventListener('resize', fitTerminal);
 window.visualViewport?.addEventListener('resize', fitTerminal);
 
-const openVmConsole = async (name) => {
+const openTerminalTab = async (title, target) => {
+    if (!connected()) return;
+    const host = state.socket;
+    const socket = createShell(host.profile, title);
+    host.tabs.push(socket);
+    activateTerminal(socket);
+    showView('terminal');
+    fitTerminal();
+    socket.terminal.focus();
+    const receive = (event) => {
+        if (socket.disposed) return;
+        if (event.kind === 'ready') {
+            socket.ready = true;
+            sendTerminalInput(socket, { kind: 'resize', cols: socket.terminal.cols, rows: socket.terminal.rows });
+        } else if (event.kind === 'output') {
+            socket.terminal.write(Uint8Array.from(atob(event.data), (byte) => byte.charCodeAt(0)));
+        } else if (event.kind === 'error') {
+            socket.terminal.writeln(`\r\n${event.message}`);
+        } else if (event.kind === 'closed') {
+            socket.ready = false;
+            socket.terminal.writeln('\r\nShell closed.');
+        }
+    };
+    Object.assign(socket, nativeTerminal(host.profile, socket.terminal.cols, socket.terminal.rows, receive, target));
+    try {
+        await socket.start();
+        if (socket.disposed) await socket.close();
+    } catch (error) {
+        if (!socket.disposed) socket.terminal.writeln(`\r\n${error.message ?? String(error)}`);
+    }
+};
+const closeTerminalTab = (socket) => {
+    const host = state.socket;
+    if (!socket || socket === host) return;
+    const index = host.tabs.indexOf(socket);
+    host.tabs.splice(index, 1);
+    disposeShell(socket);
+    if (activeTerminalSocket() === socket) activateTerminal(host.tabs[index] ?? host.tabs[index - 1] ?? host);
+    else renderTerminalTabs();
+};
+const openVmConsole = (name) => {
     if (!connected() || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(name)) {
         toast('Invalid virtual machine name.');
         return;
     }
-    returnToShell();
-    const hostSocket = state.socket;
-    const console = {};
-    state.vmConsole = console;
-    vmTerminal.reset();
-    $('[data-terminal]').hidden = true;
-    $('[data-vm-terminal]').hidden = false;
-    $('[data-terminal-shell]').hidden = false;
-    $('[data-terminal-label]').textContent = `VM CONSOLE · ${name}`;
-    showView('terminal');
-    const receive = (event) => {
-        if (state.vmConsole !== console || state.socket !== hostSocket) return;
-        if (event.kind === 'ready') {
-            console.ready = true;
-            vmFit.fit();
-            vmTerminal.focus();
-        } else if (event.kind === 'output') {
-            vmTerminal.write(Uint8Array.from(atob(event.data), (byte) => byte.charCodeAt(0)));
-        } else if (event.kind === 'error') {
-            vmTerminal.writeln(`\r\n${event.message}`);
-        } else if (event.kind === 'closed') {
-            console.ready = false;
-            vmTerminal.writeln('\r\nVM console closed. Return to the host shell to continue.');
-        }
-    };
-    Object.assign(console, nativeTerminal(selectedProfile(), terminal.cols, terminal.rows, receive, name));
-    try {
-        await console.start();
-    } catch (error) {
-        if (state.vmConsole === console) vmTerminal.writeln(`\r\n${error.message ?? String(error)}`);
-    }
+    openTerminalTab(`VM · ${name}`, { vmName: name });
 };
 
 const needNative = () =>
@@ -678,7 +710,7 @@ const connect = async () => {
     if (state.socket) return;
     const label = $('[data-terminal-label]');
     const showWorkspace = (socket) => {
-        label.textContent = `TERMINAL · ${profile.name}`;
+        renderTerminalTabs();
         state.connectionMessage = `Connected to ${profile.name}.`;
         render();
         const view = state.pendingView ?? 'host';
@@ -692,36 +724,37 @@ const connect = async () => {
     if (parked && parked.expiresAt > Date.now()) {
         state.parkedShells.delete(profile.id);
         state.socket = parked;
-        attachShell(parked);
+        activateTerminal(parked.activeTab ?? parked, false);
         showWorkspace(parked);
         return;
     }
     if (parked) disposeShell(parked);
-    const socket = createShell(profile);
-    attachShell(socket);
+    const socket = createShell(profile, `Host · ${profile.name}`);
+    socket.tabs = [];
     const receive = (event) => {
         if (socket.disposed) return;
         if (event.kind === 'ready') {
+            const firstConnection = !socket.ready;
             socket.ready = true;
-            if (panelMode) {
-                socket.shellReady = true;
-                socket.starting = false;
-                fitTerminal();
-                socket.onShellReady?.();
-                socket.onShellReady = null;
-            } else showWorkspace(socket);
+            socket.shellReady = true;
+            socket.starting = false;
+            if (firstConnection) showWorkspace(socket);
+            fitTerminal();
+            sendTerminalInput(socket, { kind: 'resize', cols: socket.terminal.cols, rows: socket.terminal.rows });
+            socket.onShellReady?.();
+            socket.onShellReady = null;
         } else if (event.kind === 'output') {
             socket.terminal.write(Uint8Array.from(atob(event.data), (byte) => byte.charCodeAt(0)));
         } else if (event.kind === 'error') {
             socket.error = event.message;
             socket.terminal.writeln('\r\n' + event.message);
         } else if (event.kind === 'closed') {
-            if (panelMode && state.socket === socket) {
+            if (socket.ready) {
                 socket.shellReady = false;
                 socket.starting = false;
                 socket.onShellReady = null;
                 socket.terminal.writeln('\r\nShell closed.');
-                $('[data-panel-restart-shell]').hidden = false;
+                if (state.socket === socket) renderTerminalTabs();
             } else if (state.socket === socket) {
                 clearHost(socket.error || `Connection to ${profile.name} closed.`);
             } else {
@@ -731,14 +764,23 @@ const connect = async () => {
         }
     };
     state.socket = socket;
-    if (panelMode) {
-        socket.restartShell = () => {
-            if (socket.starting || socket.shellReady) return;
-            socket.starting = true;
-            $('[data-panel-restart-shell]').hidden = true;
+    activateTerminal(socket, false);
+    const restartShell = async () => {
+        if (socket.starting || socket.shellReady) return;
+        socket.starting = true;
+        socket.error = null;
+        renderTerminalTabs();
+        try {
             Object.assign(socket, nativeTerminal(profile, socket.terminal.cols, socket.terminal.rows, receive));
-            socket.start();
-        };
+            await socket.start();
+            if (socket.disposed) await socket.close();
+        } catch (error) {
+            receive({ kind: 'error', message: error.message ?? String(error) });
+            receive({ kind: 'closed' });
+        }
+    };
+    if (panelMode) {
+        socket.restartShell = restartShell;
         socket.ready = true;
         showWorkspace(socket);
         return;
@@ -773,11 +815,8 @@ const connect = async () => {
             profile = selectedProfile();
             socket.profile = profile;
         }
-        Object.assign(
-            socket,
-            nativeTerminal(profile, socket.terminal.cols, socket.terminal.rows, receive),
-        );
-        await socket.start();
+        socket.restartShell = restartShell;
+        await restartShell();
     } catch (error) {
         if (state.socket === socket) {
             clearHost(error.message ?? String(error));
@@ -804,7 +843,7 @@ const composeCard = (item, actions) => {
     const states = Array.from({ length: item.total }, (_, index) => dot(index < item.running ? 'ok' : tone === 'bad' ? 'bad' : ''));
     const badge = pill(tone, item.total ? `${item.running}/${item.total}` : 'Not started');
     badge.title = item.status;
-    return el('article', { class: 'card stack' },
+    return el('article', { class: 'card stack compose-card' },
         el('div', { class: 'h' },
             el('span', { class: 'si' }, icon('layers')),
             el('div', { class: 'grow' }, el('b', { text: item.name }), el('span', { class: 't2', text: item.detail })),
@@ -812,7 +851,9 @@ const composeCard = (item, actions) => {
         el('div', { class: 'svcdots', title: item.status }, ...(states.length ? states : [el('span', { class: 'dim', text: 'No containers' })])),
         el('div', { class: 'acts' },
             el('div', { class: 'ra' }, ...actions),
-            btn('container', 'Containers', { 'data-compose-containers': item.project }, 'ghost')));
+            el('div', { class: 'ra' },
+                ...(item.configPath ? [btn('pencil', 'Edit file', { 'data-compose-edit': item.configPath }, 'ghost')] : []),
+                btn('container', 'Containers', { 'data-compose-containers': item.project }, 'ghost'))));
 };
 const vmCard = (item, actions) => {
     const running = item.status === 'running';
@@ -1078,10 +1119,11 @@ const showVmDetails = (name) => {
     });
     load();
 };
-const browseDirectory = async (path) => {
+const browseDirectory = async (path, { fresh = false } = {}) => {
     if (!connected()) return;
     const socket = state.socket;
-    const request = operate(selectedProfile(), { action: 'files.list', path });
+    if (fresh) fileExplorer.invalidate();
+    const request = fileExplorer.load(path);
     state.directoryRequest = request;
     try {
         const data = await request;
@@ -1097,13 +1139,38 @@ const browseDirectory = async (path) => {
         }
     } finally {
         if (state.directoryRequest === request) state.directoryRequest = null;
+        fileExplorer.updateUsage();
     }
 };
 const fileExplorer = mountFileExplorer($('[data-file-explorer]'), {
     panel: panelMode,
     request: (body, options) => operate(selectedProfile(), body, options),
-    refreshManager: (directory, targetIsManagedHost) => {
-        if (targetIsManagedHost && state.directory === directory && !state.directoryRequest) browseDirectory(directory);
+    currentDirectory: () => connected() && state.directoryLoaded && !state.directoryRequest ? state.directory : null,
+    refreshManager: () => {
+        if (state.directoryLoaded && !state.directoryRequest) browseDirectory(state.directory);
+    },
+    renderManager: renderFileEntries,
+    openFile: (path, button, action = 'files.preview') => editFile(action, path, button),
+    destinationForm: ({ label, icon, path, name, directory, run }) => {
+        const rename = label === 'Rename';
+        const body = el('div', { class: 'form-col' }, field(rename ? 'New name' : 'Destination path', {
+            value: rename ? name : path,
+            required: true,
+        }));
+        const sheet = openForm({
+            title: `${label} ${name}`,
+            subtitle: path,
+            icon,
+            body,
+            label,
+            onSubmit: () => {
+                const value = body.querySelector('input').value;
+                if (rename && (!value || value === '.' || value === '..' || /[/\r\n]/.test(value)))
+                    throw new Error('Enter a name without slashes or line breaks.');
+                return run(rename ? fileChild(directory, value) : value);
+            },
+        });
+        if (rename) sheet.element.querySelector('input').select();
     },
     onClose: () => pageSetups.files(),
 });
@@ -1127,7 +1194,10 @@ const uploadFiles = async (files, button) => {
         if (uploaded === files.length) toast(`${uploaded} ${uploaded === 1 ? 'file' : 'files'} uploaded.`);
     } finally {
         button.disabled = false;
-        if (uploaded && state.socket === socket && state.directory === directory && !state.directoryRequest) browseDirectory(directory);
+        if (uploaded && state.socket === socket) {
+            fileExplorer.invalidate();
+            if (state.directory === directory && !state.directoryRequest) browseDirectory(directory);
+        }
     }
 };
 const downloadFile = async (path, button) => {
@@ -1366,8 +1436,10 @@ const openNewFile = () => {
             const directory = state.directory;
             const socket = state.socket;
             sheet.close();
-            if (await editFile('files.create', `${directory.replace(/\/$/, '')}/${name}`, input) && state.socket === socket && state.directory === directory && !state.directoryRequest)
-                browseDirectory(directory);
+            if (await editFile('files.create', fileChild(directory, name), input) && state.socket === socket) {
+                fileExplorer.invalidate();
+                if (state.directory === directory && !state.directoryRequest) browseDirectory(directory);
+            }
             return false;
         },
     });
@@ -1691,7 +1763,10 @@ document.addEventListener('click', async (event) => {
         showView(button.dataset.view);
     }
     if (button.matches('[data-home]')) showView(connected() ? 'host' : 'servers');
-    if (button.matches('[data-panel-restart-shell]')) state.socket?.restartShell();
+    if (button.matches('[data-panel-restart-shell]')) state.socket?.restartShell?.();
+    if (button.matches('[data-terminal-tab]')) activateTerminal(terminalTabs()[Number(button.dataset.terminalTab)]);
+    if (button.matches('[data-terminal-close]')) closeTerminalTab(terminalTabs()[Number(button.dataset.terminalClose)]);
+    if (button.matches('[data-terminal-new]')) openTerminalTab('Host shell', { independent: true });
     if (button.matches('[data-palette]')) openPalette();
     if (button.matches('[data-server-switch]')) openServerSwitcher();
     if (button.matches('[data-more]')) openMore();
@@ -1738,6 +1813,7 @@ document.addEventListener('click', async (event) => {
             .catch((error) => toast(error.message));
     if (button.matches('[data-disconnect]') && (await canCloseFile())) clearHost();
     pageActs[button.dataset.pageAct]?.();
+    if (button.dataset.composeEdit) await editFile('files.read', button.dataset.composeEdit, button);
     if (button.dataset.composeContainers != null) {
         views.docker?.setProject?.(button.dataset.composeContainers);
         showView('docker');
@@ -1745,7 +1821,6 @@ document.addEventListener('click', async (event) => {
     if (button.dataset.vmDetails) showVmDetails(button.dataset.vmDetails);
     if (button.dataset.vmConsole) openVmConsole(button.dataset.vmConsole);
     if (button.dataset.nginxToggle) nginxToggle(button.dataset.nginxToggle, button.dataset.nginxEnable === 'true');
-    if (button.matches('[data-terminal-shell]')) returnToShell();
     const resource = resourceActions.get(button);
     if (resource?.operation.action === 'firewall.rule') openEditRuleSheet(resource.item, resource.operation.args);
     else if (resource)
@@ -1753,7 +1828,7 @@ document.addEventListener('click', async (event) => {
     if (button.matches('[data-operation="files.write"]')) editFile('files.write', state.filePath, button);
     if (button.matches('[data-file-edit]') && state.filePreview?.editable) editFile('files.read', state.filePath, button);
     if (button.matches('[data-file-path-edit]')) setPathEditing($('[data-file-path-form]').hidden);
-    if (button.matches('[data-file-refresh]')) browseDirectory(state.directory);
+    if (button.matches('[data-file-refresh]')) browseDirectory(state.directory, { fresh: true });
     if (button.matches('[data-file-new]')) openNewFile();
     if (button.matches('[data-file-upload]')) {
         if (state.directoryLoaded && !state.directoryRequest) $('[data-file-upload-picker]').click();
@@ -1913,16 +1988,17 @@ const ctx = {
     },
     runInTerminal: (command) => {
         if (!connected()) return;
-        returnToShell(false);
-        showView('terminal');
         const socket = state.socket;
+        activateTerminal(socket, false);
+        showView('terminal');
         const send = () => sendTerminalInput(socket, { kind: 'text', input: `${command}\r` });
-        if (panelMode && !socket.shellReady) {
+        if (!socket.shellReady) {
             socket.onShellReady = send;
             socket.restartShell();
         } else send();
-        terminal?.focus();
+        socket.terminal.focus();
     },
+    openContainerTerminal: (id, name) => openTerminalTab(name, { containerId: id }),
     setPageActions,
     setFab,
     go: showView,

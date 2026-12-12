@@ -10,7 +10,7 @@ export const native = isTauri();
 export const hostFingerprint = (host, port) =>
     trackActivity('Read SSH host key', () => invoke('ssh_host_fingerprint', { host, port }));
 
-export const terminal = (profile, cols, rows, receive, vmName = null) => {
+export const terminal = (profile, cols, rows, receive, { vmName = null, containerId = null, independent = false } = {}) => {
     let activity;
     const handle = (event) => {
         if (event.kind === 'ready') activity?.complete();
@@ -19,14 +19,14 @@ export const terminal = (profile, cols, rows, receive, vmName = null) => {
     };
     const id = crypto.randomUUID();
     const events = panelMode ? null : new Channel(handle);
-    const transport = panelMode ? panelTerminal(cols, rows, handle, vmName) : {
-        start: () => invoke('ssh_start', { profile, id, cols, rows, events, vmName }),
+    const transport = panelMode ? panelTerminal(cols, rows, handle, { vmName, containerId }) : {
+        start: () => invoke('ssh_start', { profile, id, cols, rows, events, vmName, containerId, independent }),
         send: (input) => invoke('ssh_input', { id, input }),
         close: () => invoke('ssh_close', { id }),
     };
     return {
         async start() {
-            activity = startActivity(vmName ? 'Open VM console' : panelMode ? 'Open panel shell' : 'Connect over SSH');
+            activity = startActivity(vmName ? 'Open VM console' : containerId ? 'Open container shell' : panelMode ? 'Open panel shell' : 'Connect over SSH');
             try {
                 await transport.start();
             } catch (error) {

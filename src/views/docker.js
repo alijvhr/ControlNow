@@ -492,7 +492,7 @@ export const mountDockerView = (root, ctx) => {
         const ok = await ctx.ui.confirmAction({ title: `Remove ${c.name}?`, message: 'The container and its anonymous volumes will be deleted. This cannot be undone.', confirmLabel: 'Remove', typed: c.name, danger: true });
         if (ok) await attempt(`Removed ${c.name}`, { action: 'docker.remove', container: c.id });
     };
-    const shell = (c) => ctx.runInTerminal(`docker exec -it ${c.id} sh`);
+    const shell = (c) => ctx.openContainerTerminal(c.id, c.name);
     const copy = (text) => {
         copyText(text);
         ctx.ui.toast('Copied');

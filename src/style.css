@@ -1513,6 +1513,9 @@ p.empty {
 .vm .acts {
     justify-content: space-between;
 }
+.compose-card .acts {
+    flex-wrap: wrap;
+}
 .vm .h {
     padding-block-end: 14px;
 }
@@ -1562,6 +1565,59 @@ p.empty {
     border-color: color-mix(in oklab, var(--term), var(--term-ink) 25%);
     color: var(--term-ink);
 }
+.terminal-tabbar,
+.terminal-tabs,
+.terminal-tab {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    flex: none;
+}
+.terminal-tabbar {
+    padding-inline: 6px;
+    border-block-end: 1px solid color-mix(in oklab, var(--term), var(--term-ink) 14%);
+}
+.terminal-tabs {
+    flex: 1;
+    overflow-x: auto;
+}
+.terminal-tab {
+    max-inline-size: 14rem;
+}
+.terminal-tab button,
+.terminal-tabbar > button {
+    color: var(--term-ink);
+}
+.terminal-tab [data-terminal-tab] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 6px 8px;
+    border-block-end: 2px solid transparent;
+}
+.terminal-tab [aria-pressed='true'] {
+    border-block-end-color: var(--accent);
+}
+.terminal-snippets,
+.terminal-snippet-form,
+.terminal-snippet-list,
+.terminal-snippet {
+    display: grid;
+    gap: 8px;
+    min-inline-size: 0;
+}
+.terminal-snippet {
+    padding-block-end: 8px;
+    border-block-end: 1px solid var(--line);
+}
+.terminal-snippet code {
+    overflow-wrap: anywhere;
+}
+.terminal-snippet-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
 .tlabel {
     display: flex;
     align-items: center;
@@ -1602,7 +1658,7 @@ p.empty {
     background: var(--term-scroll-hover);
 }
 .xkeys {
-    display: none;
+    display: flex;
     flex: none;
     gap: 6px;
     overflow-x: auto;

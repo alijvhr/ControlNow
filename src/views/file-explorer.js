@@ -1,5 +1,7 @@
-/* Contract: browse two directories and rsync the selected entry into the opposite pane. */
+/* Contract: cache remote directory listings, manage host files and browse rsync panes. */
 import { icon } from '../icons.js';
+import { filePath } from '../file-operations.js';
+import { confirmAction, openMenu, toast } from '../ui.js';
 import { btn, el, ib } from './kit.js';
 import './file-explorer.css';
 
@@ -8,31 +10,159 @@ const posixParent = (path) => path.replace(/\/[^/]+\/?$/, '') || '/';
 const supported = (entry) => ['directory', 'file'].includes(entry.type);
 const order = (a, b) => Number(b.type === 'directory') - Number(a.type === 'directory') || a.name.localeCompare(b.name);
 
-export function mountFileExplorer(root, { request, panel, refreshManager, onClose }) {
+export function directoryCache(request) {
+    const listings = new Map();
+    const pending = new Map();
+    const store = (data, expanded) => {
+        listings.delete(data.path);
+        listings.set(data.path, { data, expanded, expires: Date.now() + 30000 });
+        if (listings.size > 512) listings.delete(listings.keys().next().value);
+    };
+    const fetch = (path, background) => {
+        if (pending.has(path)) return pending.get(path);
+        const task = request({ action: 'files.tree', path }, { label: 'Browse host files', background })
+            .then((data) => {
+                if (pending.get(path) !== task) return data;
+                store(data, true);
+                for (const child of data.children ?? []) {
+                    const cached = listings.get(child.path);
+                    if (!cached?.expanded || cached.expires <= Date.now()) store(child, false);
+                }
+                return data;
+            })
+            .finally(() => { if (pending.get(path) === task) pending.delete(path); });
+        pending.set(path, task);
+        return task;
+    };
+    return {
+        async load(value) {
+            const path = filePath(value);
+            const hit = listings.get(path);
+            if (!hit || hit.expires <= Date.now()) return fetch(path, false);
+            if (!hit.expanded) setTimeout(() => {
+                if (listings.get(path) === hit) fetch(path, true).catch(() => {});
+            }, 0);
+            return hit.data;
+        },
+        clear() {
+            listings.clear();
+            pending.clear();
+        },
+    };
+}
+
+export function mountFileExplorer(root, { request, panel, currentDirectory, refreshManager, renderManager, openFile, destinationForm, onClose }) {
     const manager = root.previousElementSibling;
+    const cache = directoryCache(request);
+    const sizes = new Map();
+    const usage = btn('hard-drive', 'Disk usage', { 'data-explorer-size': true });
+    const usageStatus = el('span', { class: 'file-explorer-size', role: 'status' });
+    manager.querySelector('[data-file-refresh]').after(usage, usageStatus);
     const message = el('p', { class: 'status', role: 'status' });
     const close = btn('arrow-left', 'File manager', { 'data-sync-close': true });
     const sidebar = el('div', { class: 'file-explorer-panes' });
-    const panes = (panel ? ['Panel host · Left', 'Panel host · Right'] : ['Local files', 'Server files · SFTP']).map((name, index) => {
+    const panes = (panel ? ['Panel host · Left', 'Panel host · Right'] : ['Local files', 'Server files']).map((name, index) => {
         const path = el('input', { class: 'in', 'aria-label': `${name} path`, required: true });
         const filter = el('input', { class: 'in', type: 'search', placeholder: 'Filter files…', 'aria-label': `Filter ${name.toLowerCase()}` });
         const parent = ib('arrow-up', 'Parent directory', { 'data-sync-parent': index });
         const list = el('ul', { class: 'file-explorer-list', 'aria-label': name });
         const status = el('p', { class: 'status', role: 'status' });
         const copy = btn(index ? 'arrow-left' : 'arrow-right', index ? 'Copy to left' : 'Copy to right', { 'data-sync-copy': index });
+        const size = panel || index ? ib('hard-drive', 'Calculate disk usage', { 'data-sync-size': index }) : null;
         const form = el('form', { class: 'file-explorer-path', 'data-sync-path': index }, parent, path, el('button', { class: 'btn', type: 'submit', text: 'Go' }));
         sidebar.append(el('section', { class: 'card file-explorer-pane', 'aria-label': name },
-            el('header', { class: 'file-explorer-header' }, el('h3', { text: name }), copy), form, filter, status, list));
-        return { path, filter, parent, list, status, copy, nativeLocal: !panel && index === 0, directory: null, selected: null, token: null };
+            el('header', { class: 'file-explorer-header' }, el('h3', { text: name }), size, copy), form, filter, status, list));
+        return { path, filter, parent, list, status, copy, size, nativeLocal: !panel && index === 0, directory: null, selected: null, token: null };
     });
     root.replaceChildren(el('div', { class: 'file-explorer-title' }, close, el('h2', { text: 'Rsync explorer' })), message, sidebar);
     let copying = false;
     let generation = 0;
+    let revision = 0;
+
+    const sizeFor = (path) => sizes.get(posixParent(path))?.get(path);
+    const entryActions = (entry) => ib('settings-2', `Actions for ${entry.name}`, {
+        'data-explorer-entry-actions': entry.name,
+        'data-explorer-entry-type': entry.type,
+    });
+    const updateUsage = () => {
+        const path = currentDirectory();
+        usage.disabled = !path;
+        usageStatus.textContent = sizes.get(path)?.get(path) ?? '';
+    };
+    function invalidate() {
+        revision++;
+        cache.clear();
+        sizes.clear();
+        updateUsage();
+        renderManager();
+        panes.forEach(render);
+    }
+
+    async function measure(path, button, pane) {
+        if (!path) return;
+        const version = revision;
+        button.disabled = true;
+        const status = pane?.status ?? usageStatus;
+        status.textContent = 'Calculating disk usage…';
+        try {
+            const data = await request({ action: 'files.size', path }, { label: 'Calculate disk usage' });
+            if (version !== revision) return;
+            sizes.set(path, new Map(data.sizes.map(({ path, size }) => [path, size])));
+            updateUsage();
+            if (pane?.directory?.path === path) {
+                status.textContent = sizes.get(path).get(path) ?? '';
+                render(pane);
+            }
+            renderManager();
+        } catch (error) {
+            if (version === revision && (pane?.directory?.path ?? currentDirectory()) === path) status.textContent = error?.message ?? String(error);
+        } finally {
+            button.disabled = !(pane?.directory?.path ?? currentDirectory());
+        }
+    }
+
+    function actions(directory, button) {
+        if (!directory) return;
+        const name = button.dataset.explorerEntryActions;
+        const path = join(directory, name, '/');
+        const session = generation;
+        const run = async (action, destination) => {
+            if (session !== generation) throw new Error('The active host changed. Reopen the file actions.');
+            const label = action[0].toUpperCase() + action.slice(1);
+            try {
+                await request({ action: `files.${action}`, path, destination }, { label: `${label} ${name}` });
+                if (session === generation) toast(`${label} complete.`);
+            } finally {
+                if (session === generation) {
+                    invalidate();
+                    refreshManager();
+                    for (const pane of panes) {
+                        if (!pane.nativeLocal && pane.directory && !pane.token && !root.hidden) browse(pane, pane.directory.path);
+                    }
+                }
+            }
+        };
+        openMenu({ title: name, items: [
+            ...(button.dataset.explorerEntryType === 'file' ? [
+                { label: 'Edit text', icon: 'pencil', onSelect: () => openFile(path, button, 'files.read') },
+            ] : []),
+            ...[['Rename', 'pencil'], ['Move', 'arrow-right'], ['Copy', 'copy']].map(([label, icon]) => ({
+                label, icon,
+                onSelect: () => destinationForm({ label, icon, path, name, directory, run: (destination) => run(label.toLowerCase(), destination) }),
+            })),
+            { label: 'Delete', icon: 'trash-2', danger: true, onSelect: async () => {
+                if (!await confirmAction({ title: `Delete ${name}?`, message: `Permanently delete ${path} and any contents?`, confirmLabel: 'Delete' })) return;
+                try { await run('delete'); }
+                catch (error) { if (session === generation) toast(error?.message ?? String(error)); }
+            } },
+        ] });
+    }
 
     const updateButtons = () => panes.forEach((pane, index) => {
         const other = panes[1 - index];
         pane.copy.disabled = copying || !pane.selected || !other.directory || pane.token !== null || other.token !== null;
         pane.parent.disabled = !pane.directory || pane.directory.parent === pane.directory.path || pane.token !== null;
+        if (pane.size) pane.size.disabled = !pane.directory || pane.token !== null;
     });
 
     function render(pane) {
@@ -45,8 +175,14 @@ export function mountFileExplorer(root, { request, panel, refreshManager, onClos
                 class: 'file-explorer-entry', type: 'button', 'data-sync-select': entry.name,
                 disabled: !supported(entry), 'aria-pressed': String(pane.selected?.name === entry.name), title: entry.type,
             }, icon(kind), el('span', { text: entry.name }));
-            const open = entry.type === 'directory' ? ib('chevron-right', `Open ${entry.name}`, { 'data-sync-directory': entry.name }) : null;
-            return el('li', { 'data-sync-pane': index }, select, open);
+            const open = entry.type === 'directory' ? ib('chevron-right', `Open ${entry.name}`, { 'data-sync-directory': entry.name })
+                : !pane.nativeLocal && entry.type === 'file' ? ib('file-text', `Open ${entry.name}`, { 'data-sync-file': entry.name }) : null;
+            const editable = !pane.nativeLocal && (supported(entry) || entry.type === 'symlink');
+            const size = !pane.nativeLocal && sizeFor(join(pane.directory.path, entry.name, '/'));
+            if (open) open.disabled = pane.token !== null;
+            const entryMenu = editable ? entryActions(entry) : null;
+            if (entryMenu) entryMenu.disabled = pane.token !== null;
+            return el('li', { 'data-sync-pane': index }, select, size ? el('span', { class: 'dim', text: size }) : null, open, entryMenu);
         }));
         if (!entries.length && pane.directory && !pane.token) pane.list.append(el('li', { class: 'dim', text: query ? 'No matching files.' : 'Empty directory.' }));
         updateButtons();
@@ -56,16 +192,17 @@ export function mountFileExplorer(root, { request, panel, refreshManager, onClos
         const token = Symbol();
         pane.token = token;
         pane.status.textContent = 'Loading directory…';
-        updateButtons();
+        render(pane);
         try {
-            const data = await request({ action: pane.nativeLocal ? 'files.localList' : 'files.list', path },
-                { label: `Browse ${pane.nativeLocal ? 'local' : panel ? 'panel' : 'SFTP'} files` });
+            const data = await (pane.nativeLocal
+                ? request({ action: 'files.localList', path }, { label: 'Browse local files' })
+                : cache.load(path));
             if (pane.token !== token) return;
             pane.directory = { ...data, entries: [...data.entries].sort(order), separator: data.separator ?? '/', parent: data.parent ?? posixParent(data.path) };
             pane.path.value = data.path;
             pane.filter.value = '';
             pane.selected = null;
-            pane.status.textContent = '';
+            pane.status.textContent = sizes.get(data.path)?.get(data.path) ?? '';
         } catch (error) {
             if (pane.token === token) pane.status.textContent = error?.message ?? String(error);
         } finally {
@@ -91,11 +228,12 @@ export function mountFileExplorer(root, { request, panel, refreshManager, onClos
         try {
             await request({ action: 'files.sync', direction: index ? 'receive' : 'send', source, destination, name }, { label: `Copy ${name} with rsync` });
             if (session !== generation) return;
+            if (!to.nativeLocal) invalidate();
             if (!root.hidden) {
                 message.textContent = 'Copy complete. Existing files were kept.';
                 if (to.directory === token && !to.token) await browse(to, destination);
             }
-            refreshManager(destination, panel || !to.nativeLocal);
+            if (!to.nativeLocal) refreshManager();
         } catch (error) {
             if (session === generation && !root.hidden) message.textContent = error?.message ?? String(error);
         } finally {
@@ -117,6 +255,10 @@ export function mountFileExplorer(root, { request, panel, refreshManager, onClos
         if (!button) return;
         if (button.matches('[data-sync-close]')) hide();
         if (button.matches('[data-sync-copy]')) copy(Number(button.dataset.syncCopy));
+        if (button.matches('[data-sync-size]')) {
+            const pane = panes[button.dataset.syncSize];
+            measure(pane.directory?.path, button, pane);
+        }
         if (button.matches('[data-sync-parent]')) {
             const pane = panes[button.dataset.syncParent];
             browse(pane, pane.directory.parent);
@@ -125,6 +267,8 @@ export function mountFileExplorer(root, { request, panel, refreshManager, onClos
         if (!item) return;
         const pane = panes[item.dataset.syncPane];
         if (button.matches('[data-sync-directory]')) browse(pane, join(pane.directory.path, button.dataset.syncDirectory, pane.directory.separator));
+        if (button.matches('[data-sync-file]')) openFile(join(pane.directory.path, button.dataset.syncFile, '/'), button);
+        if (button.matches('[data-explorer-entry-actions]')) actions(pane.directory.path, button);
         if (button.matches('[data-sync-select]')) {
             const name = button.dataset.syncSelect;
             pane.selected = pane.selected?.name === name ? null : pane.directory.entries.find((entry) => entry.name === name);
@@ -142,7 +286,19 @@ export function mountFileExplorer(root, { request, panel, refreshManager, onClos
         pane.selected = null;
         render(pane);
     }));
+    document.addEventListener('click', (event) => {
+        const button = event.target.closest('button');
+        if (!button || !manager.contains(button)) return;
+        if (button.matches('[data-explorer-size]')) measure(currentDirectory(), button);
+        if (button.matches('[data-explorer-entry-actions]')) actions(currentDirectory(), button);
+    });
+    updateUsage();
     return {
+        load: cache.load,
+        invalidate,
+        entryActions,
+        sizeFor,
+        updateUsage,
         open(directory) {
             manager.hidden = true;
             root.hidden = false;
@@ -154,6 +310,11 @@ export function mountFileExplorer(root, { request, panel, refreshManager, onClos
         },
         reset() {
             generation++;
+            revision++;
+            cache.clear();
+            sizes.clear();
+            usage.disabled = true;
+            usageStatus.textContent = '';
             copying = false;
             root.hidden = true;
             manager.hidden = false;

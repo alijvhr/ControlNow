@@ -132,6 +132,8 @@ async fn ssh_start(
     cols: u32,
     rows: u32,
     vm_name: Option<String>,
+    container_id: Option<String>,
+    independent: Option<bool>,
     events: Channel<Event>,
     terminals: State<'_, Terminals>,
 ) -> Result<(), String> {
@@ -145,7 +147,8 @@ async fn ssh_start(
         active.insert(id.clone(), tx);
     }
     tauri::async_runtime::spawn(async move {
-        if let Err(message) = terminal(profile, cols, rows, vm_name, &events, rx).await {
+        let target = (vm_name, container_id, independent.unwrap_or(false));
+        if let Err(message) = terminal(profile, cols, rows, target, &events, rx).await {
             events.send(Event::Error { message }).ok();
         }
         events.send(Event::Closed).ok();
@@ -158,12 +161,13 @@ async fn terminal(
     profile: Profile,
     cols: u32,
     rows: u32,
-    vm_name: Option<String>,
+    target: (Option<String>, Option<String>, bool),
     events: &Channel<Event>,
     mut input: mpsc::Receiver<Input>,
 ) -> Result<(), String> {
+    let (vm_name, container_id, independent) = target;
     let (_session, mut channel) = tokio::select! {
-        result = tokio::time::timeout(Duration::from_secs(20), ssh::terminal_channel(&profile, cols, rows, vm_name.as_deref())) =>
+        result = tokio::time::timeout(Duration::from_secs(20), ssh::terminal_channel(&profile, cols, rows, vm_name.as_deref(), container_id.as_deref(), independent)) =>
             result.map_err(|_| "The terminal connection timed out.".to_string())??,
         _ = input.recv() => return Ok(()),
     };

@@ -2,6 +2,7 @@
 import { UFW_RULE_EDITOR } from './firewall.js';
 import { systemdOperation } from './systemd-operations.js';
 import { nginxLogFiles } from './nginx-log-files.js';
+import { fileOperation } from './file-operations.js';
 import {
     CONTAINER_FORMAT,
     IMAGE_FORMAT,
@@ -9,6 +10,7 @@ import {
     VOLUME_FORMAT,
     composeSummary,
     parseContainers,
+    parseFilesystems,
     parseImages,
     parseInspect,
     parseListening,
@@ -95,6 +97,8 @@ async function dispatch(profile, body, { command, files }) {
     const action = body.action;
     if (action.startsWith('systemd.') || action === 'journal.query')
         return systemdOperation(profile, body, command);
+    if (['files.tree', 'files.size', 'files.copy', 'files.move', 'files.rename', 'files.delete'].includes(action))
+        return fileOperation(profile, body, command, files);
     if (
         ['files.list', 'files.read', 'files.create', 'files.write'].includes(
             action,
@@ -182,6 +186,7 @@ async function dispatch(profile, body, { command, files }) {
                         id: service,
                         name: service,
                         detail: file,
+                        configPath: file ? `/opt/services/${service}/${file}` : null,
                         status,
                         tone: values.some(
                             (state) => lifecycle(state) === 'warning',
@@ -423,6 +428,10 @@ async function dispatch(profile, body, { command, files }) {
     if (action === 'host.metrics')
         return parseMetrics(
             (await command(profile, `sh -c ${quote(METRICS_SCRIPT)}`)).output,
+        );
+    if (action === 'host.filesystems')
+        return parseFilesystems(
+            (await command(profile, 'LC_ALL=C df -hPT -l -x tmpfs -x devtmpfs -x squashfs', 5000)).output,
         );
     if (action === 'host.processes')
         return parseProcesses(

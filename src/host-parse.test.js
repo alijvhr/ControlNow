@@ -4,6 +4,7 @@ import {
     composeSummary,
     parseBytes,
     parseContainers,
+    parseFilesystems,
     parseImages,
     parseInspect,
     parseListening,
@@ -78,6 +79,23 @@ test('parseMetrics tolerates empty output and falls back to nproc and MemFree', 
     const m = parseMetrics('@@nproc\n4\n@@meminfo\nMemTotal: 10 kB\nMemFree: 2 kB\nBuffers: 1 kB\nCached: 3 kB\n');
     assert.equal(m.cores, 4);
     assert.equal(m.memory.available, 6144);
+});
+
+test('parseFilesystems keeps mount names and usage from df while omitting container overlays', () => {
+    const output = [
+        'Filesystem Type Size Used Avail Use% Mounted on',
+        '/dev/sdb1 ext4 100G 88G 7G 93% /mnt/Media Archive',
+        'overlay overlay 50G 15G 33G 32% /',
+        'overlay overlay 50G 15G 33G 32% /var/lib/docker/overlay2/layer/merged',
+        'data pool zfs 20G 1G 19G 5% /data',
+        'invalid row',
+    ].join('\r\n');
+    assert.deepEqual(parseFilesystems(output).items, [
+        { source: 'overlay', type: 'overlay', size: '50G', used: '15G', available: '33G', usage: 32, mount: '/' },
+        { source: 'data pool', type: 'zfs', size: '20G', used: '1G', available: '19G', usage: 5, mount: '/data' },
+        { source: '/dev/sdb1', type: 'ext4', size: '100G', used: '88G', available: '7G', usage: 93, mount: '/mnt/Media Archive' },
+    ]);
+    assert.deepEqual(parseFilesystems('').items, []);
 });
 
 test('parseProcesses sorts GNU ps and survives busybox ps', () => {

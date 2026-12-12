@@ -13,13 +13,25 @@ The installed app supports hybrid post-quantum key exchange with ML-KEM and SNTR
 - **Journal** searches messages with `journalctl` and filters by unit, time range, priority, or current boot. Use **Load older** to continue through results.
 - **Systemd** searches installed and loaded units. Select a unit to open its configuration files, view its journal, or run start, stop, reload, restart, enable, or disable. Use **Daemon reload** after editing unit files. Actions use the connected account's existing systemd permissions.
 - **Nginx → Logs** reads recent lines from accessible default and configured access and error log files. Select the file and line count, then filter the loaded lines.
+- **Compose → Edit file** opens the project's discovered Compose YAML in the editor. After saving, use the project's Compose actions to apply changes.
+- **Overview → Mounted filesystems** shows capacity, usage, and available space for local mounts.
 - **Activity** at the bottom shows app operations and their outcomes. Uploads, downloads, and rsync copies show percentages when the transfer reports progress.
+
+## Terminal
+
+Use **New host shell** to open another host tab. Open **Shell** from a running Docker container to give it a separate tab. Container sessions try Bash first and then sh. Browser-panel container shells require ControlNow Server 1.4.1 or later.
+
+Each tab handles xterm colors, keyboard arrows, and the on-screen arrow buttons. Use **Snippets** to save, edit, delete, or insert a single-line command. Snippets are stored on the current device. Insertion leaves the command at the prompt for review before pressing Enter.
 
 ## File transfers
 
 In **Files**, upload files from the device or download a regular file. Uploads and browser-panel downloads support up to 100 MiB per file. Uploads require a new filename at the destination. The installed app saves downloads to its Downloads directory, uses a new filename when one already exists, and displays the saved path. Android uses the app's Downloads directory.
 
-Open **Rsync explorer** to copy a file or directory to the opposite pane. In the desktop app, the panes browse local files and the connected host over SFTP. Install `rsync` on the local machine's `PATH` and on the SSH host. In the browser panel both panes browse the panel host, which needs `rsync`. Existing destination files are kept. Android supports the file manager's individual uploads and downloads.
+Open a remote entry's **Actions** menu to copy, move, rename, or delete it. Copy and move take an absolute destination path and protect existing entries. **Disk usage** calculates the current directory's size and the sizes of its immediate subdirectories on the same filesystem.
+
+Remote listings use one command to fetch the current directory and its children's entries. The explorer caches those listings for 30 seconds and fetches the next level in the background as you navigate.
+
+Open **Rsync explorer** to copy a file or directory to the opposite pane. In the desktop app, the panes browse local files and the connected host. Install `rsync` on the local machine's `PATH` and on the SSH host. In the browser panel both panes browse the panel host, which needs `rsync`. Existing destination files are kept. Android supports the file manager's individual uploads and downloads.
 
 ## Downloads
 

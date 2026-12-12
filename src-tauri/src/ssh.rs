@@ -677,7 +677,16 @@ pub async fn terminal_channel(
     cols: u32,
     rows: u32,
     vm_name: Option<&str>,
+    container_id: Option<&str>,
+    independent: bool,
 ) -> Result<(client::Handle<Pin>, Channel<client::Msg>)> {
+    if let Some(id) = container_id {
+        if vm_name.is_some() || !(12..=64).contains(&id.len())
+            || !id.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err("Invalid container ID.".into());
+        }
+    }
     if let Some(name) = vm_name {
         if name.is_empty()
             || name.len() > 128
@@ -708,7 +717,13 @@ pub async fn terminal_channel(
             .exec(true, format!("virsh console -- {}", quote(name)))
             .await
             .map_err(error)?;
-    } else if profile.persistent {
+    } else if let Some(id) = container_id {
+        let id = quote(id);
+        channel
+            .exec(true, format!("if docker exec -- {id} bash -c ':' >/dev/null 2>&1; then shell=bash; else shell=sh; fi; exec docker exec -it -e TERM=xterm-256color -e COLORTERM=truecolor -- {id} \"$shell\""))
+            .await
+            .map_err(error)?;
+    } else if profile.persistent && !independent {
         let id = Uuid::parse_str(&profile.id).map_err(|_| "Invalid profile ID.")?;
         channel
             .exec(true, format!("tmux new-session -A -s controlnow-{id}"))

@@ -92,6 +92,17 @@ export const parseMetrics = (output) => {
     };
 };
 
+/* df -hPT prints one line per filesystem, including mount paths with spaces. */
+export const parseFilesystems = (output) => ({
+    items: rows(output).flatMap((line) => {
+        const match = line.match(/^\s*(.+?)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\d+)%\s+(\/.*)$/);
+        if (!match) return [];
+        const [, source, type, size, used, available, usage, mount] = match;
+        if (type === 'overlay' && mount !== '/') return [];
+        return [{ source, type, size, used, available, usage: Number(usage), mount }];
+    }).sort((a, b) => a.mount.localeCompare(b.mount)),
+});
+
 /* GNU ps (5 columns) or busybox ps (4 columns, no %mem); header lines are skipped. */
 export const parseProcesses = (output) => ({
     items: rows(output)

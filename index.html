@@ -168,16 +168,19 @@
                             <div class="term-tb">
                                 <span class="tlabel"><i data-icon="square-terminal"></i><span data-terminal-label>TERMINAL · DISCONNECTED</span></span>
                                 <span class="sp"></span>
-                                <button class="btn" type="button" data-terminal-shell hidden><i data-icon="arrow-left"></i><span>Host shell</span></button>
                                 <button class="btn" type="button" data-panel-restart-shell hidden>Open shell</button>
+                                <button class="ib" type="button" data-terminal-tool="snippets" title="Snippets" aria-label="Snippets"><i data-icon="bookmark"></i></button>
                                 <button class="ib" type="button" data-terminal-tool="copy" title="Copy selection" aria-label="Copy selection"><i data-icon="copy"></i></button>
                                 <button class="ib" type="button" data-terminal-tool="paste" title="Paste" aria-label="Paste"><i data-icon="clipboard-paste"></i></button>
                                 <button class="ib hm" type="button" data-terminal-tool="smaller" title="Smaller text" aria-label="Smaller text"><i data-icon="a-arrow-down"></i></button>
                                 <button class="ib hm" type="button" data-terminal-tool="larger" title="Larger text" aria-label="Larger text"><i data-icon="a-arrow-up"></i></button>
                                 <button class="ib" type="button" data-terminal-tool="clear" title="Clear" aria-label="Clear"><i data-icon="eraser"></i></button>
                             </div>
+                            <div class="terminal-tabbar">
+                                <div class="terminal-tabs" role="group" aria-label="Terminal sessions" data-terminal-tabs></div>
+                                <button class="ib" type="button" data-terminal-new title="New host shell" aria-label="New host shell"><i data-icon="plus"></i></button>
+                            </div>
                             <div data-terminal class="terminal"></div>
-                            <div data-vm-terminal class="terminal" hidden></div>
                             <div class="xkeys" aria-label="Terminal keys">
                                 <button type="button" data-terminal-key="escape">Esc</button>
                                 <button type="button" data-terminal-key="tab">Tab</button>

@@ -10,6 +10,12 @@ const stacks = {
 };
 const labels = {
     'files.list': 'Browse files',
+    'files.tree': 'Browse files',
+    'files.size': 'Calculate directory sizes',
+    'files.copy': 'Copy file or directory',
+    'files.move': 'Move file or directory',
+    'files.rename': 'Rename file or directory',
+    'files.delete': 'Delete file or directory',
     'files.localList': 'Browse local files',
     'files.read': 'Open file',
     'files.create': 'Create file',

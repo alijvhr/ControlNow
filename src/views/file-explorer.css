@@ -64,6 +64,16 @@
 .file-explorer-entry svg {
     flex: none;
 }
+.file-explorer-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+}
+.file-explorer-size {
+    color: var(--dim);
+    overflow-wrap: anywhere;
+}
 @media (max-width: 760px) {
     .file-explorer-panes {
         grid-template-columns: minmax(0, 1fr);
