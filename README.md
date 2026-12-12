@@ -6,6 +6,8 @@ You can enter a known SHA256 fingerprint when saving a server, or leave it blank
 
 Choose **Private key** and leave the key blank to use the current device's SSH agent or standard private-key files in the current user's `.ssh` directory. Load encrypted local keys into the agent before connecting. On devices where the app cannot access an agent or key files, paste a private key into the profile.
 
+The installed app supports hybrid post-quantum key exchange with ML-KEM and SNTRUP, as well as Curve25519, NIST ECDH, and SHA-2 Diffie–Hellman. It checks the pinned host fingerprint regardless of which key exchange is negotiated.
+
 ## Downloads
 
 [GitHub Releases](https://github.com/alijvhr/ControlNow/releases) provides an ARM64 Android APK, a Windows x64 installer, an x86-64 Linux AppImage, and a PWA ZIP. Use the packaged app for direct SSH. The static PWA can manage and sync the vault. The Linux service can use the same PWA to serve an authenticated control panel for its own host. [Install the single-host web panel](https://github.com/alijvhr/ControlNow-Server#single-host-linux-web-panel)

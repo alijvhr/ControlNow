@@ -1,7 +1,7 @@
 #![cfg_attr(not(feature = "app"), allow(dead_code))]
 
 use russh::keys::agent::client::AgentClient;
-use russh::{Channel, ChannelMsg, client, keys};
+use russh::{Channel, ChannelMsg, Preferred, cipher, client, kex, keys, mac};
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::{FileAttributes, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -42,8 +42,11 @@ impl client::Handler for Pin {
 
     async fn check_server_key(
         &mut self,
-        key: &keys::PublicKey,
+        key: &keys::PublicKeyOrCertificate,
     ) -> std::result::Result<bool, Self::Error> {
+        let keys::PublicKeyOrCertificate::PublicKey { key, .. } = key else {
+            return Ok(false);
+        };
         let fingerprint = key.fingerprint(keys::HashAlg::Sha256).to_string();
         if let Some(observed) = self.observed.take() {
             let _ = observed.send(fingerprint);
@@ -58,7 +61,22 @@ pub fn error(value: impl std::fmt::Display) -> String {
 }
 
 fn config() -> Arc<client::Config> {
+    let mut preferred = Preferred::default();
+    preferred.kex.to_mut().extend([
+        kex::MLKEM768NISTP256_SHA256,
+        kex::MLKEM1024NISTP384_SHA384,
+        kex::ECDH_SHA2_NISTP256,
+        kex::ECDH_SHA2_NISTP384,
+        kex::ECDH_SHA2_NISTP521,
+    ]);
+    preferred.cipher.to_mut().push(cipher::AES_128_GCM);
+    // Preserve the SHA-1 MAC fallbacks available to existing profiles.
+    preferred
+        .mac
+        .to_mut()
+        .extend([mac::HMAC_SHA1_ETM, mac::HMAC_SHA1]);
     Arc::new(client::Config {
+        preferred,
         keepalive_interval: Some(Duration::from_secs(20)),
         keepalive_max: 3,
         ..Default::default()
@@ -84,6 +102,9 @@ pub async fn host_fingerprint(host: &str, port: u16) -> Result<String> {
     .await
     .map_err(|_| "SSH connection timed out.".to_string())?;
     fingerprint.try_recv().map_err(|_| match connection {
+        Err(err @ russh::Error::NoCommonAlgo { .. }) => {
+            format!("Could not negotiate SSH algorithms with the server. ({err})")
+        }
         Err(err) => format!("Could not read the SSH host key. ({err})"),
         Ok(_) => "The SSH server did not provide a host key.".into(),
     })
@@ -174,10 +195,15 @@ async fn authenticate_local(
         if let Ok(Ok(identities)) =
             tokio::time::timeout(Duration::from_secs(1), agent.request_identities()).await
         {
-            for key in identities {
+            for identity in identities {
                 usable_key = true;
                 if session
-                    .authenticate_publickey_with(username, key, algorithm, &mut agent)
+                    .authenticate_publickey_with(
+                        username,
+                        identity.public_key().into_owned(),
+                        algorithm,
+                        &mut agent,
+                    )
                     .await
                     .is_ok_and(|result| result.success())
                 {
@@ -543,10 +569,10 @@ mod tests {
         async fn auth_publickey(
             &mut self,
             username: &str,
-            key: &keys::PublicKey,
+            key: russh::server::VerifiedPublicKey<'_>,
         ) -> std::result::Result<russh::server::Auth, Self::Error> {
             assert_eq!(username, "operator");
-            Ok(if key == &self.0 {
+            Ok(if key.public_key == &self.0 {
                 russh::server::Auth::Accept
             } else {
                 russh::server::Auth::reject()
@@ -556,9 +582,11 @@ mod tests {
         async fn channel_open_session(
             &mut self,
             _: Channel<russh::server::Msg>,
+            reply: russh::server::ChannelOpenHandle,
             _: &mut russh::server::Session,
-        ) -> std::result::Result<bool, Self::Error> {
-            Ok(true)
+        ) -> std::result::Result<(), Self::Error> {
+            reply.accept().await;
+            Ok(())
         }
 
         async fn exec_request(
@@ -569,10 +597,7 @@ mod tests {
         ) -> std::result::Result<(), Self::Error> {
             assert_eq!(command, b"docker ps");
             session.channel_success(channel)?;
-            session.data(
-                channel,
-                russh::CryptoVec::from_slice(b"fixture container\n"),
-            )?;
+            session.data(channel, &b"fixture container\n"[..])?;
             session.exit_status_request(channel, 0)?;
             session.eof(channel)?;
             session.close(channel)
@@ -581,10 +606,24 @@ mod tests {
 
     #[tokio::test]
     async fn direct_ssh_without_sync_and_with_host_key_pinning() {
-        let key =
-            keys::PrivateKey::random(&mut rand_core::OsRng, keys::Algorithm::Ed25519).unwrap();
+        for exchange in [
+            kex::CURVE25519,
+            kex::MLKEM768X25519_SHA256,
+            kex::SNTRUP761X25519_SHA512,
+            kex::SNTRUP761X25519_SHA512_OPENSSH,
+            kex::MLKEM768NISTP256_SHA256,
+            kex::MLKEM1024NISTP384_SHA384,
+            kex::ECDH_SHA2_NISTP256,
+        ] {
+            verify_direct_ssh(exchange, keys::Algorithm::Ed25519).await;
+        }
+        verify_direct_ssh(kex::MLKEM768X25519_SHA256, keys::Algorithm::MlDsa44Ed25519).await;
+    }
+
+    async fn verify_direct_ssh(exchange: kex::Name, host_algorithm: keys::Algorithm) {
+        let key = keys::PrivateKey::random(&mut keys::key::safe_rng(), host_algorithm).unwrap();
         let identity =
-            keys::PrivateKey::random(&mut rand_core::OsRng, keys::Algorithm::Ed25519).unwrap();
+            keys::PrivateKey::random(&mut keys::key::safe_rng(), keys::Algorithm::Ed25519).unwrap();
         let authorized = identity.public_key().clone();
         let fingerprint = key.fingerprint(keys::HashAlg::Sha256).to_string();
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
@@ -593,6 +632,11 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let server_config = Arc::new(russh::server::Config {
             keys: vec![key],
+            preferred: Preferred {
+                kex: vec![exchange, kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER].into(),
+                cipher: vec![cipher::AES_128_GCM].into(),
+                ..Preferred::default()
+            },
             ..Default::default()
         });
         let fixture = tokio::spawn(async move {
