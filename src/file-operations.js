@@ -47,12 +47,32 @@ export async function fileOperation(profile, body, command, files) {
     if (body.action === 'files.tree') return list(profile, path, command, files);
     if (body.action === 'files.size') {
         const target = quote(path);
-        const script = `path=${target}; [ ! -L "$path" ] && [ -d "$path" ] || { echo 'Select a directory.' >&2; exit 1; }; LC_ALL=C du -h -P -x --max-depth=1 --null -- "$path"`;
+        // Keep the directory total on its own filesystem. Measure mount points
+        // separately and give every hard-link name its own row.
+        const measure = `set -eo pipefail
+path=${target}
+[ ! -L "$path" ] && [ -d "$path" ] || { echo 'Select a directory.' >&2; exit 1; }
+export LC_ALL=C
+du -a -h -P -x --max-depth=1 --null -- "$path"
+find "$path" -mindepth 1 -maxdepth 1 ! -type d -links +1 -exec du -h -P -l --null -- {} +
+device=$(stat -c %d -- "$path")
+find "$path" -mindepth 1 -maxdepth 1 -printf '%D\\t%p\\0' |
+    while IFS= read -r -d '' entry; do
+        if [[ \${entry%%$'\\t'*} != "$device" ]]; then
+            child=\${entry#*$'\\t'}
+            du -s -h -P -x --null -- "$child" 2>/dev/null || printf 'Unavailable\\t%s\\0' "$child"
+        fi
+    done`;
+        const script = `bash -c ${quote(measure)}`;
         const { output } = await command(profile, script, 120000);
-        return { sizes: output.split('\0').filter(Boolean).map((record) => {
+        const sizes = new Map();
+        for (const record of output.split('\0')) {
             const tab = record.indexOf('\t');
-            return { path: record.slice(tab + 1), size: record.slice(0, tab) };
-        }) };
+            if (tab < 0) continue;
+            const entry = record.slice(tab + 1);
+            sizes.set(entry, { path: entry, size: record.slice(0, tab) });
+        }
+        return { sizes: [...sizes.values()] };
     }
     if (path === '/') throw fail('Select a file or directory below the root.');
     const source = quote(path);

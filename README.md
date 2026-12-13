@@ -30,7 +30,7 @@ Each tab handles xterm colors, keyboard arrows, and the on-screen arrow buttons.
 
 In **Files**, upload files from the device or download a regular file. Uploads and browser-panel downloads support up to 100 MiB per file. Uploads require a new filename at the destination. The installed app saves downloads to its Downloads directory, uses a new filename when one already exists, and displays the saved path. Android uses the app's Downloads directory.
 
-Open a remote entry's **Actions** menu to copy, move, rename, or delete it. Copy and move take an absolute destination path and protect existing entries. **Disk usage** calculates the current directory's size and the sizes of its immediate subdirectories on the same filesystem.
+Open a remote entry's **Actions** menu to copy, move, rename, or delete it. Copy and move take an absolute destination path and protect existing entries. **Disk usage** displays usage for each immediate file and directory. The current directory's total covers its own filesystem, with mounted children measured separately.
 
 Remote listings use one command to fetch the current directory and its children's entries. The explorer caches those listings for 30 seconds and fetches the next level in the background as you navigate.
 
