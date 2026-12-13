@@ -14,6 +14,8 @@ import 'codemirror/mode/python/python.js';
 import 'codemirror/mode/xml/xml.js';
 import 'codemirror/mode/css/css.js';
 import 'codemirror/mode/sql/sql.js';
+import './external-links.js';
+import './app-version.js';
 
 import {
     hostFingerprint,

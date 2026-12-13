@@ -47,7 +47,11 @@ For Linux, make the AppImage executable and run it. Linux desktop requirements i
 
 ## App updates
 
-In the Windows x64 app or Linux x86-64 AppImage, open **App updates** in the sidebar and select **Check for updates**. When an update is available, select **Install update**. Save open files before installing. Windows updates use the existing installation directory and reopen the app with its existing profile vault. Linux updates replace the running AppImage at its current path, which must be writable. Users on 1.2.0 or earlier need to install an updater-enabled release from GitHub once. Android updates use the signed APK from Releases. For the PWA, deploy the updated ZIP to your host.
+Find your current ControlNow version in **Settings**. Web links in the installed app open in your system browser.
+
+On Windows x64, Linux x86-64 AppImage, or ARM64 Android, open **App updates** and select **Check for updates**. On desktop, select **Install update** and save any open files before installing. Windows updates use the existing installation directory and reopen the app with its existing profile vault. Linux updates replace the running AppImage at its current path, which must be writable. Users on 1.2.0 or earlier need to install an updater-enabled release from GitHub once.
+
+On Android, select **Download update** to open the signed APK download in your system browser. Open the downloaded APK to install it. For the PWA, deploy the updated ZIP to your host.
 
 ## Sync
 

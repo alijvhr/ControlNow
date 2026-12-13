@@ -1,13 +1,35 @@
-/* Contract: desktop users can check for and install signed ControlNow releases. */
+/* Contract: native users can check for signed ControlNow releases and install or download them. */
 import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { check } from '@tauri-apps/plugin-updater';
 import { trackActivity } from './activity.js';
 
+const androidRelease = async (installed) => {
+    const response = await fetch('https://api.github.com/repos/alijvhr/ControlNow/releases/latest', {
+        signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) throw new Error(`Release request failed (${response.status})`);
+    const release = await response.json();
+    const version = /^v(\d+)\.(\d+)\.(\d+)$/.exec(release.tag_name ?? '');
+    const current = /^(\d+)\.(\d+)\.(\d+)$/.exec(installed);
+    if (!version || !current) throw new Error('Invalid release version');
+    const releasedParts = version.slice(1).map(Number);
+    const installedParts = current.slice(1).map(Number);
+    const changedPart = releasedParts.findIndex((part, index) => part !== installedParts[index]);
+    if (changedPart === -1 || releasedParts[changedPart] < installedParts[changedPart]) return null;
+    const url = `https://github.com/alijvhr/ControlNow/releases/download/${release.tag_name}/ControlNow-android-arm64.apk`;
+    if (!release.assets?.some((asset) => asset.name === 'ControlNow-android-arm64.apk' && asset.browser_download_url === url)) {
+        throw new Error('Android APK is missing from the latest release');
+    }
+    return { version: version[0].slice(1), url };
+};
+
 export const initializeUpdates = async (canCloseFile) => {
-    const platform = await invoke('desktop_updates_available').catch(() => null);
+    const platform = await invoke('native_update_platform').catch(() => null);
     if (!platform) return;
+    const android = platform === 'android';
     const version = await getVersion().catch(() => null);
     if (!version) return;
 
@@ -34,9 +56,14 @@ export const initializeUpdates = async (canCloseFile) => {
         if (action === 'close') dialog.close();
         if (action !== 'run' || run.disabled) return;
         run.disabled = close.disabled = true;
-        const installing = Boolean(update);
+        const actionLabel = android ? 'Download update' : 'Install update';
         try {
             if (update) {
+                if (android) {
+                    await openUrl(update.url);
+                    status.textContent = 'Download opened in your browser. Install the APK when the download finishes.';
+                    return;
+                }
                 if (!(await canCloseFile())) return;
                 status.textContent = `Downloading ControlNow ${update.version}…`;
                 await trackActivity('Install ControlNow update', (report) => {
@@ -62,15 +89,20 @@ export const initializeUpdates = async (canCloseFile) => {
                 return;
             }
             status.textContent = 'Checking for updates…';
-            update = await trackActivity('Check for ControlNow updates', () => check({ timeout: 15000 }));
+            update = await trackActivity('Check for ControlNow updates', () => android
+                ? androidRelease(version)
+                : check({ timeout: 15000 }));
             status.textContent = update
-                ? `ControlNow ${update.version} is available. Installing it will close the app.`
+                ? android
+                    ? `ControlNow ${update.version} is available. Download the APK to install it.`
+                    : `ControlNow ${update.version} is available. Installing it will close the app.`
                 : 'ControlNow is up to date.';
         } catch (error) {
-            status.textContent = `${installing ? 'Could not install the update' : 'Could not check for updates'}: ${error.message || error}`;
+            const message = update ? `Could not ${actionLabel.toLowerCase()}` : 'Could not check for updates';
+            status.textContent = `${message}: ${error.message || error}`;
         } finally {
             run.disabled = close.disabled = false;
-            run.textContent = update ? 'Install update' : 'Check for updates';
+            run.textContent = update ? actionLabel : 'Check for updates';
         }
     });
 };
