@@ -34,6 +34,7 @@ import { mountDockerView } from './views/docker.js';
 import { mountFileExplorer } from './views/file-explorer.js';
 import { mountJournalView, mountSystemdView } from './views/systemd.js';
 import { mountNginxLogs } from './views/nginx-logs.js';
+import { mountSshKeys, resolveSshKey } from './ssh-keys.js';
 import {
     changeProfile,
     events,
@@ -47,6 +48,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = {
     profiles: [],
+    sshKeys: [],
     active: null,
     view: 'servers',
     socket: null,
@@ -94,7 +96,7 @@ const inventories = {
 };
 const connected = () => Boolean(state.active && state.socket?.ready);
 const selectedProfile = () =>
-    state.panelProfile ?? state.profiles.find((profile) => profile.id === state.active);
+    state.panelProfile ?? resolveSshKey(state.profiles.find((profile) => profile.id === state.active), state.sshKeys);
 const toast = ui.toast;
 const setIcon = (button, name) => button.querySelector('svg')?.replaceWith(icon(name));
 const renderConnection = () => {
@@ -133,7 +135,9 @@ const render = () => {
             card.dataset.id = profile.id;
             $('[data-card-name]', card).textContent = profile.name;
             $('[data-server-addr]', card).textContent = `${profile.username}@${profile.host}:${profile.port}`;
-            $('[data-server-auth]', card).textContent = authLabels[profile.auth] ?? profile.auth;
+            $('[data-server-auth]', card).textContent = profile.keyId
+                ? state.sshKeys.find((key) => key.id === profile.keyId)?.name ?? 'Missing SSH key'
+                : authLabels[profile.auth] ?? profile.auth;
             $('[data-server-tmux]', card).hidden = !profile.persistent;
             const label =
                 profile.id === state.active
@@ -163,21 +167,29 @@ const render = () => {
 };
 const connectionChanged = (before, after, socket) =>
     !after ||
-    ['host', 'port', 'username', 'auth', 'secret', 'passphrase', 'persistent']
+    ['host', 'port', 'username', 'auth', 'secret', 'passphrase', 'keyId', 'missingKey', 'persistent']
         .some((key) => before[key] !== after[key]) ||
     (before.fingerprint !== after.fingerprint &&
         (!after.fingerprint || after.fingerprint !== socket?.approvedFingerprint));
-const applyProfiles = (profiles) => {
-    if (JSON.stringify(profiles) === JSON.stringify(state.profiles)) return;
+const applyProfiles = (profiles, sshKeys) => {
+    const keysChanged = JSON.stringify(sshKeys) !== JSON.stringify(state.sshKeys);
+    if (!keysChanged && JSON.stringify(profiles) === JSON.stringify(state.profiles)) return;
     const before = selectedProfile();
-    const after = profiles.find((profile) => profile.id === state.active);
+    const after = resolveSshKey(profiles.find((profile) => profile.id === state.active), sshKeys);
     if (before && connectionChanged(before, after, state.socket)) clearHost();
     for (const [id, socket] of state.parkedShells) {
-        const next = profiles.find((profile) => profile.id === id);
+        const next = resolveSshKey(profiles.find((profile) => profile.id === id), sshKeys);
         if (connectionChanged(socket.profile, next, socket)) disposeShell(socket);
     }
     state.profiles = profiles;
+    state.sshKeys = sshKeys;
     state.active = after?.id ?? null;
+    renderSshKeys(sshKeys, profiles);
+    if (keysChanged && $('[data-profile-dialog]').open) {
+        const form = $('[data-profile-form]');
+        renderKeyOptions(form, form.elements.keyId.value);
+        syncAuthFields(form);
+    }
     render();
 };
 const editor = CodeMirror.fromTextArea($('[data-file-content]'), {
@@ -330,12 +342,13 @@ const openProfileDialog = (profile) => {
     form.reset();
     form.elements.id.value = '';
     Object.entries(profile ?? {}).forEach(([key, value]) => {
-        if (form.elements[key] && key !== 'secret' && key !== 'passphrase') {
+        if (form.elements[key] && !['secret', 'passphrase', 'keyId'].includes(key)) {
             if (form.elements[key].type === 'checkbox')
                 form.elements[key].checked = Boolean(value);
             else form.elements[key].value = value;
         }
     });
+    renderKeyOptions(form, profile?.keyId);
     syncAuthFields(form);
     $('[data-dialog-title]').textContent = profile ? 'Edit server' : 'Add a server';
     $('[data-profile-error]').textContent = '';
@@ -707,6 +720,7 @@ const connect = async () => {
     if (!native && !panelMode) return needNative();
     let profile = selectedProfile();
     if (!profile) return toast('Select a server first.');
+    if (profile.missingKey) return toast('The saved SSH key is unavailable. Choose an available key in server settings.');
     if (state.socket) return;
     const label = $('[data-terminal-label]');
     const showWorkspace = (socket) => {
@@ -1525,17 +1539,30 @@ const editFile = async (action, path, button) => {
         else button.removeAttribute('aria-busy');
     }
 };
+const renderKeyOptions = (form, selected = '') => {
+    const options = [el('option', { value: '', text: 'Use a server-specific or local key' })];
+    for (const key of state.sshKeys) options.push(el('option', { value: key.id, text: key.name }));
+    if (selected && !state.sshKeys.some((key) => key.id === selected)) {
+        options.push(el('option', { value: selected, text: 'Missing SSH key' }));
+    }
+    form.elements.keyId.replaceChildren(...options);
+    form.elements.keyId.value = selected;
+};
 const syncAuthFields = (form) => {
     const key = form.elements.auth.value === 'key';
+    const inline = key && !form.elements.keyId.value;
     $('[data-password-field]', form).hidden = key;
     $$('[data-key-field]', form).forEach((field) => {
         field.hidden = !key;
+    });
+    $$('[data-inline-key]', form).forEach((field) => {
+        field.hidden = !inline;
     });
     const saved = state.profiles.find(
         (profile) => profile.id === form.elements.id.value,
     );
     $('[data-use-local-keys]', form).hidden = !(
-        key && saved?.auth === 'key' && saved.secret
+        inline && saved?.auth === 'key' && saved.secret
     );
     form.elements.privateKey.disabled = form.elements.useLocalKeys.checked;
 };
@@ -1550,7 +1577,7 @@ document.addEventListener('change', (event) => {
         uploadFiles(files, $('[data-file-upload]'));
     }
     const form = event.target.closest('[data-profile-form]');
-    if (form && [form.elements.auth, form.elements.useLocalKeys].includes(event.target))
+    if (form && [form.elements.auth, form.elements.useLocalKeys, form.elements.keyId].includes(event.target))
         syncAuthFields(form);
 });
 const openSync = () => {
@@ -1938,6 +1965,11 @@ document.addEventListener('submit', async (event) => {
                 (!credential && previous?.passphrase) ||
                 undefined;
         }
+        if (payload.auth === 'key' && fields.get('keyId')) {
+            payload.keyId = fields.get('keyId');
+            payload.secret = '';
+            delete payload.passphrase;
+        }
         try {
             if (
                 !payload.name ||
@@ -1964,8 +1996,10 @@ document.addEventListener('submit', async (event) => {
 $('[data-profile-dialog]').addEventListener('close', () =>
     $('[data-profile-form]').reset(),
 );
+const renderSshKeys = mountSshKeys($('[data-ssh-keys]'), $('[data-ssh-key-dialog]'));
+renderSshKeys([], []);
 events.addEventListener('change', ({ detail }) => {
-    applyProfiles(detail.profiles);
+    applyProfiles(detail.profiles, detail.sshKeys);
     $$('[data-sync-status]').forEach((node) => {
         node.textContent = detail.status;
     });

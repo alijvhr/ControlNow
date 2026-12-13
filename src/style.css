@@ -1782,6 +1782,12 @@ p.empty {
     color: var(--muted);
     font-size: 12px;
 }
+.ssh-key-name {
+    overflow-wrap: anywhere;
+}
+[data-ssh-keys] .prow > .ra {
+    flex: none;
+}
 .theme-seg {
     inline-size: 260px;
 }

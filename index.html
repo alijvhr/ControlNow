@@ -321,6 +321,12 @@
                                 </div>
                             </section>
                             <section class="card" data-client-only>
+                                <div class="sec"><span class="lbl"><i data-icon="key-round"></i>SSH keys</span>
+                                    <button class="btn" type="button" data-add-ssh-key><i data-icon="plus"></i><span>Add key</span></button>
+                                </div>
+                                <div data-ssh-keys></div>
+                            </section>
+                            <section class="card" data-client-only>
                                 <div class="sec"><span class="lbl"><i data-icon="cloud"></i>Vault sync</span></div>
                                 <div class="prow">
                                     <i data-icon="key-round"></i>
@@ -421,7 +427,7 @@
             </div>
             <form data-login>
                 <div class="dlg-b">
-                    <p class="dim">Sign in to share your saved SSH profiles across devices.</p>
+                    <p class="dim">Sign in to sync saved servers and SSH keys across devices.</p>
                     <label class="fld">
                         <span>Sync server</span>
                         <input class="in" name="server" type="url" required placeholder="https://sync.example.com" />
@@ -439,6 +445,37 @@
                     </button>
                     <button class="btn dng" type="button" data-logout hidden>Turn off sync</button>
                     <button class="btn pri" type="submit">Sign in</button>
+                </div>
+            </form>
+        </dialog>
+        <dialog class="dlg" data-ssh-key-dialog data-keep-open aria-labelledby="ssh-key-title">
+            <form data-ssh-key-form>
+                <div class="dlg-h">
+                    <span class="hi"><i data-icon="key-round"></i></span>
+                    <b id="ssh-key-title" data-ssh-key-title>Add SSH key</b>
+                    <button type="button" class="ib" aria-label="Close" data-close-ssh-key><i data-icon="x"></i></button>
+                </div>
+                <div class="dlg-b form-grid">
+                    <label class="fld wide">
+                        <span>Key name</span>
+                        <input class="in" name="name" maxlength="100" required />
+                    </label>
+                    <label class="fld wide">
+                        <span>Private key <em data-key-keep hidden>(blank keeps existing)</em></span>
+                        <textarea class="in" name="privateKey" rows="4" maxlength="65536" autocomplete="off" spellcheck="false"></textarea>
+                    </label>
+                    <label class="fld wide">
+                        <span>Key passphrase <em>(optional)</em></span>
+                        <input class="in" name="passphrase" type="password" maxlength="1024" autocomplete="new-password" />
+                    </label>
+                    <label class="chk wide" data-key-clear hidden>
+                        <input name="clearPassphrase" type="checkbox" /> Clear saved passphrase
+                    </label>
+                    <p class="error wide" data-ssh-key-error role="alert"></p>
+                </div>
+                <div class="dlg-f">
+                    <button type="button" class="btn" data-close-ssh-key>Cancel</button>
+                    <button type="submit" class="btn pri">Save key</button>
                 </div>
             </form>
         </dialog>
@@ -486,14 +523,18 @@
                             <input class="in" name="secret" type="password" autocomplete="new-password" />
                         </label>
                         <label class="fld wide" data-key-field hidden>
+                            <span>Saved SSH key</span>
+                            <select class="in" name="keyId"></select>
+                        </label>
+                        <label class="fld wide" data-inline-key hidden>
                             <span>SSH private key <em>(optional; new profiles use local keys when blank)</em></span>
                             <textarea class="in" name="privateKey" rows="3" autocomplete="off"></textarea>
                         </label>
-                        <label class="fld wide" data-key-field hidden>
+                        <label class="fld wide" data-inline-key hidden>
                             <span>Key passphrase <em>(optional; blank keeps existing)</em></span>
                             <input class="in" name="passphrase" type="password" autocomplete="new-password" />
                         </label>
-                        <label class="chk wide" data-key-field hidden>
+                        <label class="chk wide" data-inline-key hidden>
                             <input name="clearPassphrase" type="checkbox" />
                             Clear saved key passphrase
                         </label>

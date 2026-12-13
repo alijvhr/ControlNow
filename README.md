@@ -6,6 +6,8 @@ You can enter a known SHA256 fingerprint when saving a server, or leave it blank
 
 Choose **Private key** and leave the key blank to use the current device's SSH agent or standard private-key files in the current user's `.ssh` directory. Load encrypted local keys into the agent before connecting. On devices where the app cannot access an agent or key files, paste a private key into the profile.
 
+To reuse a key across servers, open **Settings → SSH keys → Add key**. Enter a name, paste the private key and supply its passphrase if it has one. In each server profile, choose **Private key** and select the saved key.
+
 The installed app supports hybrid post-quantum key exchange with ML-KEM and SNTRUP, as well as Curve25519, NIST ECDH, and SHA-2 Diffie–Hellman. It checks the pinned host fingerprint regardless of which key exchange is negotiated.
 
 ## Host administration
@@ -45,7 +47,7 @@ In the Windows x64 app or Linux x86-64 AppImage, open **App updates** in the sid
 
 ## Sync
 
-The device keeps profiles encrypted in the app's local storage. Open **Vault sync** to connect to your ControlNow Server and enter its vault password. Sync shares connection profiles and credentials across devices. Existing local edits queue for upload until the sync server is reachable. Turning sync off keeps the local vault and direct connections available.
+The device keeps profiles and named SSH keys encrypted in the app's local storage. Open **Vault sync** to connect to your ControlNow Server and enter its vault password. Sync shares connection profiles and credentials across devices. Named SSH key sync requires ControlNow Server 1.5.0 or later. Existing local edits queue for upload until the sync server is reachable. Turning sync off keeps the local vault and direct connections available.
 
 The browser PWA can be served as static files at the root of an HTTPS origin. Add that origin to the sync server's allowed client origins if you want to use browser sync.
 
