@@ -53,7 +53,6 @@ const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = {
     profiles: [],
     sshKeys: [],
-    dnconfigAvailable: false,
     active: null,
     view: 'servers',
     socket: null,
@@ -103,8 +102,7 @@ const inventories = {
 const connected = () => Boolean(state.active && state.socket?.ready);
 const visibleView = (view) =>
     !(panelMode && view === 'servers') &&
-    (['servers', 'prefs'].includes(view) || connected()) &&
-    (view !== 'dnconfig' || state.dnconfigAvailable);
+    (['servers', 'prefs'].includes(view) || connected());
 const selectedProfile = () =>
     state.panelProfile ?? resolveSshKey(state.profiles.find((profile) => profile.id === state.active), state.sshKeys);
 const toast = ui.toast;
@@ -559,6 +557,11 @@ const sendTerminalInput = (socket, input) => {
 };
 const terminalInput = (input) => sendTerminalInput(activeTerminalSocket(), input);
 const bindTerminal = (instance, getSocket) => {
+    instance.attachCustomKeyEventHandler((event) => {
+        const key = event.key.toLowerCase();
+        // Leave clipboard shortcuts to the browser so xterm receives native copy and paste events.
+        return !(event.ctrlKey && !event.altKey && !event.metaKey && (key === 'c' || key === 'v'));
+    });
     instance.onData((input) => {
         const socket = getSocket();
         if (instance === activeTerminal()) {
@@ -589,6 +592,9 @@ const createShell = (profile, title) => {
     const fit = new FitAddon();
     const element = document.createElement('div');
     element.className = 'terminal-surface';
+    element.addEventListener('paste', () => {
+        if (terminal === activeTerminal()) resetTerminalModifiers();
+    }, { capture: true });
     $('[data-terminal]').append(element);
     terminal.loadAddon(fit);
     const socket = { profile, title, terminal, fit, element };
@@ -637,6 +643,7 @@ const terminalTool = async (tool) => {
         const text = await navigator.clipboard?.readText().catch(() => null);
         if (text == null) return toast('Clipboard access was denied.');
         if (activeTerminalSocket() !== socket) return;
+        resetTerminalModifiers();
         instance.paste(text);
     }
     if (tool === 'smaller' || tool === 'larger') {
@@ -2054,10 +2061,6 @@ const ctx = {
             socket.restartShell();
         } else send();
         socket.terminal.focus();
-    },
-    updateDnconfigMenu: (available) => {
-        state.dnconfigAvailable = available;
-        renderConnection();
     },
     openDnconfigSetup: () => openTerminalTab('dnconfig', { independent: true }, dnconfigSetup),
     openContainerTerminal: (id, name) => openTerminalTab(name, { containerId: id }),

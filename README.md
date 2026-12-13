@@ -27,6 +27,8 @@ Use **New host shell** to open another host tab. Open **Shell** from a running D
 
 Each tab handles xterm colors, keyboard arrows, and the on-screen arrow buttons. Use the font size controls on the terminal toolbar to adjust text on the current device. Use **Snippets** to save, edit, delete, or insert a single-line command. Snippets are stored on the current device. Insertion leaves the command at the prompt for review before pressing Enter.
 
+Use the keyboard's **Ctrl+C** to copy selected terminal text and **Ctrl+V** to paste. Clipboard managers can paste into the focused terminal. To interrupt a running command, toggle the terminal's on-screen **Ctrl** button and press **C**.
+
 ## File transfers
 
 In **Files**, upload files from the device or download a regular file. Uploads and browser-panel downloads support up to 100 MiB per file. Uploads require a new filename at the destination. The installed app saves downloads to its Downloads directory, uses a new filename when one already exists, and displays the saved path. Android uses the app's Downloads directory.
