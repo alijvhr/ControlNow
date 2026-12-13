@@ -24,7 +24,7 @@ The installed app supports hybrid post-quantum key exchange with ML-KEM and SNTR
 
 Use **New host shell** to open another host tab. Open **Shell** from a running Docker container to give it a separate tab. Container sessions try Bash first and then sh. Browser-panel container shells require ControlNow Server 1.4.1 or later.
 
-Each tab handles xterm colors, keyboard arrows, and the on-screen arrow buttons. Use **Snippets** to save, edit, delete, or insert a single-line command. Snippets are stored on the current device. Insertion leaves the command at the prompt for review before pressing Enter.
+Each tab handles xterm colors, keyboard arrows, and the on-screen arrow buttons. Use the font size controls on the terminal toolbar to adjust text on the current device. Use **Snippets** to save, edit, delete, or insert a single-line command. Snippets are stored on the current device. Insertion leaves the command at the prompt for review before pressing Enter.
 
 ## File transfers
 

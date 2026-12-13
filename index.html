@@ -172,8 +172,11 @@
                                 <button class="ib" type="button" data-terminal-tool="snippets" title="Snippets" aria-label="Snippets"><i data-icon="bookmark"></i></button>
                                 <button class="ib" type="button" data-terminal-tool="copy" title="Copy selection" aria-label="Copy selection"><i data-icon="copy"></i></button>
                                 <button class="ib" type="button" data-terminal-tool="paste" title="Paste" aria-label="Paste"><i data-icon="clipboard-paste"></i></button>
-                                <button class="ib hm" type="button" data-terminal-tool="smaller" title="Smaller text" aria-label="Smaller text"><i data-icon="a-arrow-down"></i></button>
-                                <button class="ib hm" type="button" data-terminal-tool="larger" title="Larger text" aria-label="Larger text"><i data-icon="a-arrow-up"></i></button>
+                                <div class="terminal-font-controls" role="group" aria-label="Terminal font size">
+                                    <button class="ib" type="button" data-terminal-tool="smaller" title="Decrease terminal font size" aria-label="Decrease terminal font size"><i data-icon="a-arrow-down"></i></button>
+                                    <button class="ib" type="button" data-terminal-tool="larger" title="Increase terminal font size" aria-label="Increase terminal font size"><i data-icon="a-arrow-up"></i></button>
+                                    <output class="sr-only" data-terminal-font-size></output>
+                                </div>
                                 <button class="ib" type="button" data-terminal-tool="clear" title="Clear" aria-label="Clear"><i data-icon="eraser"></i></button>
                             </div>
                             <div class="terminal-tabbar">

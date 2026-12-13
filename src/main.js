@@ -435,12 +435,24 @@ const showView = (view) => {
     if (inventories[view]) loadInventory(view);
 };
 const terminals = new Set();
-let terminalFont = 13;
+const terminalFontKey = 'controlnow-terminal-font-size';
+const minTerminalFont = 9;
+const maxTerminalFont = 22;
+const readTerminalFont = () => {
+    try {
+        const size = Number(localStorage.getItem(terminalFontKey));
+        if (Number.isInteger(size) && size >= minTerminalFont && size <= maxTerminalFont) return size;
+    } catch {
+        // Storage may be unavailable in private browsing.
+    }
+    return 13;
+};
+let terminalFont = readTerminalFont();
 const makeTerminal = () => {
     const instance = new Terminal({
         cursorBlink: true,
         cursorStyle: 'bar',
-        fontFamily: '"JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, "Noto Sans Arabic", Tahoma, monospace',
+        fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", "Droid Sans Mono", monospace',
         fontSize: terminalFont,
         scrollback: 10000,
         theme: terminalTheme(),
@@ -572,16 +584,23 @@ const createShell = (profile, title) => {
     element.className = 'terminal-surface';
     $('[data-terminal]').append(element);
     terminal.loadAddon(fit);
-    terminal.open(element);
     const socket = { profile, title, terminal, fit, element };
     bindTerminal(terminal, () => socket);
     return socket;
 };
+const renderTerminalFont = () => {
+    $('[data-terminal-tool="smaller"]').disabled = terminalFont === minTerminalFont;
+    $('[data-terminal-tool="larger"]').disabled = terminalFont === maxTerminalFont;
+    $('[data-terminal-font-size]').value = `Terminal font size ${terminalFont} pixels`;
+};
 const applyTerminalFont = (size) => {
-    terminalFont = Math.min(22, Math.max(9, size));
-    terminals.forEach((instance) => {
-        instance.options.fontSize = terminalFont;
-    });
+    terminalFont = Math.min(maxTerminalFont, Math.max(minTerminalFont, size));
+    try {
+        localStorage.setItem(terminalFontKey, String(terminalFont));
+    } catch {
+        // The size still applies for this session.
+    }
+    renderTerminalFont();
     fitTerminal();
 };
 const terminalTool = async (tool) => {
@@ -613,8 +632,10 @@ const terminalTool = async (tool) => {
         if (activeTerminalSocket() !== socket) return;
         instance.paste(text);
     }
-    if (tool === 'smaller') applyTerminalFont(terminalFont - 1);
-    if (tool === 'larger') applyTerminalFont(terminalFont + 1);
+    if (tool === 'smaller' || tool === 'larger') {
+        applyTerminalFont(terminalFont + (tool === 'larger' ? 1 : -1));
+        return;
+    }
     if (tool === 'clear') instance.clear();
     instance.focus();
 };
@@ -622,7 +643,12 @@ const fitTerminal = () => {
     if (state.view !== 'terminal') return;
     if (window.visualViewport && window.matchMedia('(max-width: 760px)').matches)
         $('.app').style.setProperty('--app-height', `${window.visualViewport.height}px`);
-    activeTerminalSocket()?.fit.fit();
+    const socket = activeTerminalSocket();
+    if (!socket) return;
+    // xterm caches DOM glyph widths when it opens. Measure only after revealing the shell.
+    if (socket.terminal.options.fontSize !== terminalFont) socket.terminal.options.fontSize = terminalFont;
+    if (!socket.terminal.element) socket.terminal.open(socket.element);
+    socket.fit.fit();
 };
 window.addEventListener('resize', fitTerminal);
 window.visualViewport?.addEventListener('resize', fitTerminal);
@@ -1997,6 +2023,7 @@ $('[data-sync-dialog]').addEventListener('close', () => {
 $('[data-native-download]').hidden = native || panelMode;
 hydrateIcons();
 syncThemeControls();
+renderTerminalFont();
 const ctx = {
     operate: (body, options) => operate(selectedProfile(), body, options),
     ui,
@@ -2011,6 +2038,7 @@ const ctx = {
         const socket = state.socket;
         activateTerminal(socket, false);
         showView('terminal');
+        fitTerminal();
         const send = () => sendTerminalInput(socket, { kind: 'text', input: `${command}\r` });
         if (!socket.shellReady) {
             socket.onShellReady = send;

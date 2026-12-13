@@ -1558,6 +1558,15 @@ p.empty {
     background: color-mix(in oklab, var(--term), var(--term-ink) 14%);
     color: var(--term-ink);
 }
+.terminal-font-controls {
+    display: flex;
+    flex: none;
+    gap: 2px;
+}
+.terminal-font-controls .ib:disabled {
+    opacity: 0.45;
+    pointer-events: none;
+}
 .term-tb .btn {
     block-size: 28px;
     margin-inline-end: 6px;
@@ -1639,6 +1648,8 @@ p.empty {
 }
 .terminal-surface {
     block-size: 100%;
+    -webkit-text-size-adjust: none;
+    text-size-adjust: none;
 }
 .term .xterm-viewport {
     scrollbar-color: var(--term-scroll-thumb) var(--term);
@@ -2288,7 +2299,9 @@ a.btn {
     .xkeys {
         display: flex;
     }
-    .term-tb .hm,
+    .term-tb .ib {
+        block-size: 44px;
+    }
     .fbar .tbb {
         display: none;
     }
