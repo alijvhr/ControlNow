@@ -558,6 +558,33 @@ const sendTerminalInput = (socket, input) => {
         .catch((error) => toast(String(error)));
 };
 const terminalInput = (input) => sendTerminalInput(activeTerminalSocket(), input);
+const clearMobileTerminalInput = (instance) => {
+    if (!/Android|iPhone|iPad|iPod/.test(navigator.userAgent) &&
+        !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
+    const textarea = instance.textarea;
+    let composing = false;
+    let cleanupTimer;
+    const clearAfterInput = () => {
+        clearTimeout(cleanupTimer);
+        if (composing) return;
+        // xterm reads the textarea in a timer when the IME commits or sends key code 229.
+        // Clear it after that read so the next key cannot replay previously sent text.
+        cleanupTimer = setTimeout(() => {
+            if (!instance.options.screenReaderMode) textarea.value = '';
+        }, 0);
+    };
+    textarea.addEventListener('compositionstart', () => {
+        composing = true;
+        clearTimeout(cleanupTimer);
+    });
+    textarea.addEventListener('compositionend', () => {
+        composing = false;
+        clearAfterInput();
+    });
+    textarea.addEventListener('keydown', clearAfterInput, { capture: true });
+    textarea.addEventListener('keyup', clearAfterInput, { capture: true });
+    textarea.addEventListener('input', clearAfterInput, { capture: true });
+};
 const bindTerminal = (instance, getSocket) => {
     instance.attachCustomKeyEventHandler((event) => {
         const key = event.key.toLowerCase();
@@ -663,7 +690,10 @@ const fitTerminal = () => {
     if (!socket) return;
     // xterm caches DOM glyph widths when it opens. Measure only after revealing the shell.
     if (socket.terminal.options.fontSize !== terminalFont) socket.terminal.options.fontSize = terminalFont;
-    if (!socket.terminal.element) socket.terminal.open(socket.element);
+    if (!socket.terminal.element) {
+        socket.terminal.open(socket.element);
+        clearMobileTerminalInput(socket.terminal);
+    }
     socket.fit.fit();
 };
 window.addEventListener('resize', fitTerminal);
