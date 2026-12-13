@@ -140,14 +140,11 @@
 .v-view .envr.mount { grid-template-columns: auto minmax(0, 1fr) auto; }
 .v-view .envr span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v-view .envr svg.icon { inline-size: 14px; block-size: 14px; }
-.v-view .lines { font-family: var(--mono); font-size: 11.5px; line-height: 1.65; background: var(--term); color: var(--term-ink); border-radius: 10px; padding: 10px 12px; overflow: auto; }
-.v-view .lines.tail { max-block-size: 330px; }
-.v-view .lines.full { block-size: min(65vh, 560px); }
-.v-view .lines .ln { white-space: pre-wrap; overflow-wrap: anywhere; }
-.v-view .lines .ln.w { color: var(--warn); }
-.v-view .lines .ln.e { color: var(--bad); }
-.v-view .lines mark { background: color-mix(in oklab, var(--warn) 35%, transparent); color: inherit; }
-.v-view .logs-sheet { display: flex; flex-direction: column; gap: 10px; }
+.v-view .docker-log-terminal { background: var(--term); border-radius: 10px; min-inline-size: 0; padding: 10px 12px; overflow: hidden; -webkit-text-size-adjust: none; text-size-adjust: none; }
+.v-view .docker-log-terminal.tail { block-size: 280px; }
+.v-view .docker-log-terminal.full { block-size: min(65dvh, 560px); }
+.v-view .docker-log-terminal .xterm-viewport { scrollbar-color: var(--term-scroll-thumb) var(--term); }
+.v-view.logs-sheet { display: flex; flex-direction: column; gap: 10px; }
 .v-view .follow { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 
 /* phone cards */

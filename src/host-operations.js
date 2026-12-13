@@ -42,6 +42,11 @@ const lines = (value) => {
     return n;
 };
 const safeName = (value) => /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(value);
+const readDockerLogs = async (command, profile, script) => {
+    // A final record separator protects trailing whitespace from the command transport.
+    const result = await command(profile, `${script} 2>&1 && printf '\\036'`, 120000);
+    return { output: result.output.replace(/\x1e$/, '') };
+};
 const rowAction = (label, action, args, confirm) => ({
     label,
     action,
@@ -152,11 +157,12 @@ async function dispatch(profile, body, { command, files }) {
     if (/^docker\.(start|stop|restart|pause|unpause|remove|logs)$/.test(action)) {
         const verb = action.split('.')[1],
             container = quote(name(body.container, 'container'));
+        if (verb === 'logs') {
+            return readDockerLogs(command, profile, `docker logs --tail ${lines(body.lines)} -- ${container}`);
+        }
         return command(
             profile,
-            verb === 'logs'
-                ? `docker logs --tail ${lines(body.lines)} -- ${container}`
-                : `docker ${verb === 'remove' ? 'rm -f' : verb} -- ${container}`,
+            `docker ${verb === 'remove' ? 'rm -f' : verb} -- ${container}`,
             120000,
         );
     }
@@ -211,12 +217,14 @@ async function dispatch(profile, body, { command, files }) {
     if (/^compose\.(status|start|stop|restart|logs)$/.test(action)) {
         const service = quote(`/opt/services/${name(body.service, 'service')}`),
             verb = action.split('.')[1];
+        if (verb === 'logs') {
+            return readDockerLogs(command, profile, `cd -- ${service} && docker compose --ansi always logs --tail ${lines(body.lines)}`);
+        }
         const args = {
             status: 'ps -a',
             start: 'up -d',
             stop: 'stop',
             restart: 'restart',
-            logs: `logs --no-color --tail ${lines(body.lines)}`,
         };
         return command(
             profile,

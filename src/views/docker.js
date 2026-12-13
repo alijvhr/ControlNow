@@ -2,9 +2,10 @@
 import './views.css';
 import { icon } from '../icons.js';
 import { area, bar, btn, dot, el, empty, ib, lbl, makeTable, pill, poller, tr } from './kit.js';
+import { mountLogTerminal } from './log-terminal.js';
 import {
     POLL_MS, containerCounts, containerTone, dedupePorts, filterContainers, fmtAge, fmtBytes, fmtPercent, fmtRate, fmtSize,
-    isValidImageRef, logClass, looksSecret, mean, peak, portLabel, projectChips, pushSample, rate, stateLabel,
+    isValidImageRef, looksSecret, mean, peak, portLabel, projectChips, pushSample, rate, stateLabel,
 } from './metrics.js';
 
 const TABS = [['containers', 'Containers', 'box'], ['images', 'Images', 'package'], ['volumes', 'Volumes', 'database'], ['networks', 'Networks', 'network']];
@@ -43,28 +44,6 @@ const count = (v) => (Array.isArray(v) ? v.length : Number(v) || 0);
 const message = (error) => error?.message ?? String(error);
 const copyText = (text) => navigator.clipboard?.writeText(text).catch(() => {});
 
-const highlight = (line, filter) => {
-    if (!filter) return [line];
-    const out = [];
-    const lower = line.toLowerCase();
-    const needle = filter.toLowerCase();
-    let at = 0;
-    for (let hit = lower.indexOf(needle); hit !== -1; hit = lower.indexOf(needle, at)) {
-        out.push(line.slice(at, hit), el('mark', { text: line.slice(hit, hit + needle.length) }));
-        at = hit + needle.length;
-    }
-    out.push(line.slice(at));
-    return out;
-};
-/* Fills a .lines box and keeps it pinned to the bottom unless the reader scrolled up. */
-const paintLines = (box, text, { filter = '', max = 400 } = {}) => {
-    const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
-    const needle = filter.trim().toLowerCase();
-    const lines = text.split('\n').filter((line) => line && (!needle || line.toLowerCase().includes(needle))).slice(-max);
-    box.replaceChildren(...(lines.length ? lines.map((line) => el('div', { class: `ln ${logClass(line)}`.trim() }, ...highlight(line, filter.trim()))) : [el('div', { class: 'ln dim', text: 'No log lines' })]));
-    if (stick) box.scrollTop = box.scrollHeight;
-};
-
 const kv = (rows) =>
     el('dl', { class: 'kv' }, ...rows.flatMap(([iconName, label, value]) => [
         el('dt', { title: label }, icon(iconName), label ? el('span', { text: label }) : null),
@@ -82,7 +61,7 @@ export const mountDockerView = (root, ctx) => {
     const rows = new Map();
     const inspectors = new Set();
     const insps = new WeakMap();
-    const timers = new Set();
+    let fullLogs;
     root.classList.add('v-view', 'v-docker');
 
     /* ---- skeleton ---- */
@@ -321,12 +300,7 @@ export const mountDockerView = (root, ctx) => {
             }),
         ];
     };
-    const bodyLogs = (c) => {
-        const box = el('div', { class: 'lines tail' });
-        paintLines(box, state.logText?.id === c.id ? state.logText.output : 'Loading…', { max: 40 });
-        return [box, btn('maximize-2', 'Open full logs', { 'data-docker-act': 'logs', 'data-id': c.id })];
-    };
-    const BODIES = { stats: bodyStats, info: bodyInfo, env: bodyEnv, logs: bodyLogs };
+    const BODIES = { stats: bodyStats, info: bodyInfo, env: bodyEnv };
     const buildInspector = (c, host) => {
         const live = ['running', 'restarting', 'paused'].includes(c.state);
         const strip = [
@@ -343,37 +317,51 @@ export const mountDockerView = (root, ctx) => {
         host.replaceChildren(head, body);
         return body;
     };
+    const disposeInspector = (host) => {
+        insps.get(host)?.logs?.dispose();
+        insps.delete(host);
+    };
     const renderInspector = (host, force) => {
         const c = find(state.sel);
         if (!c) {
-            insps.delete(host);
+            disposeInspector(host);
             return host.replaceChildren(empty('mouse-pointer-click', 'Select a container'));
         }
         const sig = [c.id, c.state, containerTone(c), state.itab].join('|');
         let rec = insps.get(host);
         if (!rec || rec.sig !== sig || force) {
+            disposeInspector(host);
             rec = { sig, body: buildInspector(c, host) };
             insps.set(host, rec);
+            if (state.itab === 'logs') {
+                const box = el('div', { class: 'docker-log-terminal tail', 'aria-label': 'Container log preview' });
+                rec.body.append(box, btn('maximize-2', 'Open full logs', { 'data-docker-act': 'logs', 'data-id': c.id }));
+                rec.logs = mountLogTerminal(box);
+            }
         } else if (state.itab !== 'stats' && state.itab !== 'logs') return;
-        rec.body.replaceChildren(...BODIES[state.itab](c));
+        if (rec.logs) rec.logs.update(state.logText?.id === c.id ? state.logText.output : 'Loading…');
+        else rec.body.replaceChildren(...BODIES[state.itab](c));
     };
     const renderInspectors = (force = false) => {
         inspectors.forEach((host) => {
-            if (host !== aside && !host.isConnected) inspectors.delete(host);
-            else renderInspector(host, force);
+            if (host !== aside && !host.isConnected) {
+                disposeInspector(host);
+                inspectors.delete(host);
+            } else if (visible && !host.hidden) renderInspector(host, force);
         });
     };
     const fetchLogs = async (e) => {
         const id = state.sel;
         if (!id || state.itab !== 'logs') return;
         try {
-            const r = await op({ action: 'docker.logs', container: id, lines: 60 }, true);
-            if (e !== epoch) return;
+            const r = await op({ action: 'docker.logs', container: id, lines: 40 }, true);
+            if (e !== epoch || id !== state.sel) return;
             state.logText = { id, output: r.output ?? '' };
-            if (state.itab === 'logs') renderInspectors();
         } catch (error) {
-            if (e === epoch) state.logText = { id, output: `Could not read logs: ${message(error)}` };
+            if (e !== epoch || id !== state.sel) return;
+            state.logText = { id, output: `Could not read logs: ${message(error)}` };
         }
+        if (state.itab === 'logs') renderInspectors();
     };
 
     /* ---- render ---- */
@@ -498,32 +486,41 @@ export const mountDockerView = (root, ctx) => {
         ctx.ui.toast('Copied');
     };
     const openLogs = (c) => {
+        fullLogs?.close();
         const e = epoch;
         const input = el('input', { class: 'in', placeholder: 'Filter lines', 'aria-label': 'Filter log lines', autocomplete: 'off' });
         const follow = el('input', { type: 'checkbox', checked: true });
-        const box = el('div', { class: 'lines full', tabindex: '0' });
+        const box = el('div', { class: 'docker-log-terminal full', 'aria-label': 'Container logs' });
         const body = el('div', { class: 'v-view logs-sheet' }, el('div', { class: 'toolbar' }, input, el('label', { class: 'follow' }, follow, 'Follow')), box);
+        const sheet = ctx.ui.openSheet({ title: `Logs · ${c.name}`, subtitle: c.image, icon: 'scroll-text', body, kind: 'full', actions: [] });
+        fullLogs = sheet;
+        const logs = mountLogTerminal(box);
         let output = 'Loading…';
-        const paint = () => paintLines(box, output, { filter: input.value, max: 500 });
+        let loading = false;
+        const paint = () => logs.update(output, input.value);
         const load = async (background = false) => {
+            if (loading) return;
+            loading = true;
             try {
                 output = (await op({ action: 'docker.logs', container: c.id, lines: 500 }, background)).output ?? '';
             } catch (error) {
                 output = `Could not read logs: ${message(error)}`;
+            } finally {
+                loading = false;
             }
-            if (e === epoch) paint();
+            if (e === epoch && sheet.element.open) paint();
         };
         const timer = setInterval(() => {
-            if (e !== epoch || !body.isConnected) {
-                clearInterval(timer);
-                timers.delete(timer);
-            } else if (follow.checked) load(true);
+            if (follow.checked) load(true);
         }, POLL_MS);
-        timers.add(timer);
+        sheet.element.addEventListener('close', () => {
+            clearInterval(timer);
+            logs.dispose();
+            if (fullLogs === sheet) fullLogs = null;
+        }, { once: true });
         input.addEventListener('input', paint);
         paint();
         load();
-        ctx.ui.openSheet({ title: `Logs · ${c.name}`, subtitle: c.image, icon: 'scroll-text', body, kind: 'full', actions: [] });
     };
     const openMenu = (c) => {
         const live = ['running', 'restarting', 'paused'].includes(c.state);
@@ -599,8 +596,12 @@ export const mountDockerView = (root, ctx) => {
             const host = el('div', { class: 'v-view insp sheet-insp' });
             host.addEventListener('click', handle);
             inspectors.add(host);
+            const sheet = ctx.ui.openSheet({ title: c.name, subtitle: c.image, icon: 'box', body: host, kind: phone.matches ? 'full' : 'drawer', actions: [] });
             renderInspector(host);
-            ctx.ui.openSheet({ title: c.name, subtitle: c.image, icon: 'box', body: host, kind: phone.matches ? 'full' : 'drawer', actions: [] });
+            sheet.element.addEventListener('close', () => {
+                inspectors.delete(host);
+                disposeInspector(host);
+            }, { once: true });
         } else {
             rows.forEach((r, key) => (key === id ? r.el.setAttribute('aria-current', 'true') : r.el.removeAttribute('aria-current')));
             renderInspectors();
@@ -693,8 +694,8 @@ export const mountDockerView = (root, ctx) => {
         hide: () => {
             visible = false;
             loop.stop();
-            timers.forEach(clearInterval);
-            timers.clear();
+            fullLogs?.close();
+            inspectors.forEach(disposeInspector);
         },
         reset: () => {
             epoch += 1;
@@ -702,9 +703,8 @@ export const mountDockerView = (root, ctx) => {
             search.value = '';
             rows.forEach((r) => r.el.remove());
             rows.clear();
-            timers.forEach(clearInterval);
-            timers.clear();
-            insps.delete(aside);
+            fullLogs?.close();
+            inspectors.forEach(disposeInspector);
             root.querySelectorAll('[data-docker-filter]').forEach((i) => (i.value = ''));
             showError(epoch, '');
             render();

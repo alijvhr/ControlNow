@@ -26,11 +26,13 @@ import { trackActivity } from './activity.js';
 import { mountPanel, panelMode } from './panel.js';
 import { showFilePreview } from './file-preview.js';
 import { openTerminalSnippets } from './terminal-snippets.js';
+import { terminalTheme } from './terminal-theme.js';
 import * as ui from './ui.js';
 import { hydrateIcons, icon } from './icons.js';
 import { btn, dot, el, empty, ib, makeTable, pill, tr } from './views/kit.js';
 import { mountHostView } from './views/host.js';
 import { mountDockerView } from './views/docker.js';
+import { dnconfigSetup } from './dnconfig-operations.js';
 import { mountFileExplorer } from './views/file-explorer.js';
 import { mountJournalView, mountSystemdView } from './views/systemd.js';
 import { mountNginxLogs } from './views/nginx-logs.js';
@@ -433,33 +435,6 @@ const showView = (view) => {
     if (inventories[view]) loadInventory(view);
 };
 const terminals = new Set();
-const terminalTheme = () => {
-    const css = getComputedStyle(document.documentElement);
-    const token = (name) => css.getPropertyValue(name).trim();
-    return {
-        background: token('--term'),
-        foreground: token('--term-ink'),
-        cursor: token('--term-cursor'),
-        cursorAccent: token('--term'),
-        selectionBackground: token('--term-selection'),
-        black: token('--term-black'),
-        red: token('--term-red'),
-        green: token('--term-green'),
-        yellow: token('--term-yellow'),
-        blue: token('--term-blue'),
-        magenta: token('--term-magenta'),
-        cyan: token('--term-cyan'),
-        white: token('--term-white'),
-        brightBlack: token('--term-bright-black'),
-        brightRed: token('--term-bright-red'),
-        brightGreen: token('--term-bright-green'),
-        brightYellow: token('--term-bright-yellow'),
-        brightBlue: token('--term-bright-blue'),
-        brightMagenta: token('--term-bright-magenta'),
-        brightCyan: token('--term-bright-cyan'),
-        brightWhite: token('--term-bright-white'),
-    };
-};
 let terminalFont = 13;
 const makeTerminal = () => {
     const instance = new Terminal({
@@ -1055,7 +1030,18 @@ const runResourceAction = async (view, operation, item) => {
             ...operation.args,
         });
         if (state.socket !== socket) return false;
-        if (item && /\.(logs|status)$/.test(operation.action)) {
+        if (item && operation.action === 'compose.logs') {
+            const box = el('div', { class: 'docker-log-terminal full', 'aria-label': 'Compose logs' });
+            const sheet = ui.openSheet({
+                title: `Logs · ${item.name}`,
+                icon: 'scroll-text',
+                body: el('div', { class: 'v-view' }, box),
+                kind: 'full',
+            });
+            const logs = mountLogTerminal(box);
+            logs.update(data.output);
+            sheet.element.addEventListener('close', () => logs.dispose(), { once: true });
+        } else if (item && /\.status$/.test(operation.action)) {
             showOutput(item.name, data.output, { subtitle: operation.label });
         } else {
             toast(`${operation.label} completed.`);

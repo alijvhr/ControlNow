@@ -128,5 +128,4 @@ export const dedupePorts = (ports = []) => {
 };
 
 export const looksSecret = (key) => /pass|secret|token|key|credential|auth|private|cert|dsn|salt/i.test(key ?? '');
-export const logClass = (line) => (/\b(error|fatal|panic|exception|fail(ed)?)\b/i.test(line) ? 'e' : /\bwarn(ing)?\b/i.test(line) ? 'w' : '');
 export const isValidImageRef = (v) => /^[a-zA-Z0-9][\w.\-/:@]*$/.test(v ?? '');
