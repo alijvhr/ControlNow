@@ -3,6 +3,7 @@ import { UFW_RULE_EDITOR } from './firewall.js';
 import { systemdOperation } from './systemd-operations.js';
 import { nginxLogFiles } from './nginx-log-files.js';
 import { fileOperation } from './file-operations.js';
+import { dnconfigOperation } from './dnconfig-operations.js';
 import {
     CONTAINER_FORMAT,
     IMAGE_FORMAT,
@@ -100,6 +101,8 @@ async function dispatch(profile, body, { command, files }) {
     if (!body || typeof body !== 'object' || typeof body.action !== 'string')
         throw fail('action is required');
     const action = body.action;
+    if (action.startsWith('dnconfig.'))
+        return dnconfigOperation(profile, body, command);
     if (action.startsWith('systemd.') || action === 'journal.query')
         return systemdOperation(profile, body, command);
     if (['files.tree', 'files.size', 'files.copy', 'files.move', 'files.rename', 'files.delete'].includes(action))

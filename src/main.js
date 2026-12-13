@@ -32,10 +32,12 @@ import { hydrateIcons, icon } from './icons.js';
 import { btn, dot, el, empty, ib, makeTable, pill, tr } from './views/kit.js';
 import { mountHostView } from './views/host.js';
 import { mountDockerView } from './views/docker.js';
+import { mountLogTerminal } from './views/log-terminal.js';
 import { dnconfigSetup } from './dnconfig-operations.js';
 import { mountFileExplorer } from './views/file-explorer.js';
 import { mountJournalView, mountSystemdView } from './views/systemd.js';
 import { mountNginxLogs } from './views/nginx-logs.js';
+import { mountDnconfig } from './views/dnconfig.js';
 import { mountSshKeys, resolveSshKey } from './ssh-keys.js';
 import {
     changeProfile,
@@ -51,6 +53,7 @@ const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = {
     profiles: [],
     sshKeys: [],
+    dnconfigAvailable: false,
     active: null,
     view: 'servers',
     socket: null,
@@ -81,6 +84,7 @@ const names = {
     files: 'Files',
     vms: 'Machines',
     nginx: 'Nginx',
+    dnconfig: 'dnconfig',
     systemd: 'Systemd',
     journal: 'Journal',
     firewall: 'Firewall',
@@ -89,7 +93,7 @@ const names = {
 const pageIcons = {
     host: 'gauge', servers: 'server', docker: 'container', compose: 'layers', terminal: 'square-terminal',
     files: 'folder', vms: 'monitor', nginx: 'globe', firewall: 'shield', prefs: 'settings',
-    systemd: 'list-checks', journal: 'scroll-text',
+    systemd: 'list-checks', journal: 'scroll-text', dnconfig: 'settings-2',
 };
 const inventories = {
     compose: 'compose.list',
@@ -97,6 +101,10 @@ const inventories = {
     firewall: 'firewall.status',
 };
 const connected = () => Boolean(state.active && state.socket?.ready);
+const visibleView = (view) =>
+    !(panelMode && view === 'servers') &&
+    (['servers', 'prefs'].includes(view) || connected()) &&
+    (view !== 'dnconfig' || state.dnconfigAvailable);
 const selectedProfile = () =>
     state.panelProfile ?? resolveSshKey(state.profiles.find((profile) => profile.id === state.active), state.sshKeys);
 const toast = ui.toast;
@@ -104,7 +112,7 @@ const setIcon = (button, name) => button.querySelector('svg')?.replaceWith(icon(
 const renderConnection = () => {
     $$('[data-view]').forEach((button) => {
         const view = button.dataset.view;
-        button.hidden = (panelMode && view === 'servers') || (!['servers', 'prefs'].includes(view) && !connected());
+        button.hidden = !visibleView(view);
     });
     $('.bnav').hidden = !connected();
     $('[data-app]').toggleAttribute('data-connected', connected());
@@ -380,8 +388,7 @@ const pageSetups = {
     },
 };
 const showView = (view) => {
-    if (panelMode && view === 'servers') return;
-    if (!['servers', 'prefs'].includes(view) && !connected()) return;
+    if (!visibleView(view)) return;
     const socket = state.socket;
     if (socket && view !== 'servers') {
         clearTimeout(socket.idleTimer);
@@ -653,7 +660,7 @@ const fitTerminal = () => {
 window.addEventListener('resize', fitTerminal);
 window.visualViewport?.addEventListener('resize', fitTerminal);
 
-const openTerminalTab = async (title, target) => {
+const openTerminalTab = async (title, target, command) => {
     if (!connected()) return;
     const host = state.socket;
     const socket = createShell(host.profile, title);
@@ -667,6 +674,7 @@ const openTerminalTab = async (title, target) => {
         if (event.kind === 'ready') {
             socket.ready = true;
             sendTerminalInput(socket, { kind: 'resize', cols: socket.terminal.cols, rows: socket.terminal.rows });
+            if (command) sendTerminalInput(socket, { kind: 'text', input: `${command}\r` });
         } else if (event.kind === 'output') {
             socket.terminal.write(Uint8Array.from(atob(event.data), (byte) => byte.charCodeAt(0)));
         } else if (event.kind === 'error') {
@@ -1023,6 +1031,7 @@ const loadInventory = async (view, background = false) => {
 };
 const refreshInventories = () => {
     Object.keys(inventories).forEach((view) => loadInventory(view, true));
+    views.dnconfig?.detect();
 };
 const showOutput = (title, text, { subtitle, kind = 'full', size = '' } = {}) =>
     ui.openSheet({
@@ -1669,7 +1678,7 @@ const openMore = () => {
     const body = document.createElement('div');
     const grid = document.createElement('div');
     grid.className = 'more-grid';
-    Object.keys(names).filter((view) => !panelMode || view !== 'servers').forEach((view) => {
+    Object.keys(names).filter(visibleView).forEach((view) => {
         const tile = document.createElement('button');
         tile.type = 'button';
         tile.dataset.view = view;
@@ -1721,7 +1730,7 @@ const openPalette = () => {
         },
     });
     ui.openPalette([
-        ...Object.keys(names).filter((view) => (!panelMode || view !== 'servers') && (['servers', 'prefs'].includes(view) || connected())).map(page),
+        ...Object.keys(names).filter(visibleView).map(page),
         ...state.profiles.map((profile) => ({
             group: 'Servers',
             icon: 'server',
@@ -2046,12 +2055,18 @@ const ctx = {
         } else send();
         socket.terminal.focus();
     },
+    updateDnconfigMenu: (available) => {
+        state.dnconfigAvailable = available;
+        renderConnection();
+    },
+    openDnconfigSetup: () => openTerminalTab('dnconfig', { independent: true }, dnconfigSetup),
     openContainerTerminal: (id, name) => openTerminalTab(name, { containerId: id }),
     setPageActions,
     setFab,
     go: showView,
 };
 views.host = mountHostView($('[data-view-root="host"]'), ctx);
+views.dnconfig = mountDnconfig($('[data-view-root="dnconfig"]'), ctx);
 views.docker = mountDockerView($('[data-view-root="docker"]'), ctx);
 views.systemd = mountSystemdView($('[data-view-root="systemd"]'), ctx);
 views.journal = mountJournalView($('[data-view-root="journal"]'), ctx);
