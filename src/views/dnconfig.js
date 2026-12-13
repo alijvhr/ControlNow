@@ -8,10 +8,19 @@ export function mountDnconfig(root, ctx) {
     const status = el('p', { class: 'dim', role: 'status' });
     const output = el('pre', { class: 'lines', hidden: true });
     const loadCatalog = btn('search', 'Load repositories');
+    const setup = btn('square-terminal', 'Interactive install', {}, 'pri');
+    setup.addEventListener('click', ctx.openDnconfigSetup);
+    const installedCard = el('div', { class: 'card', hidden: true },
+        el('div', { class: 'sec' }, lbl('settings-2', 'Installed repositories')), installed);
+    const availableCard = el('div', { class: 'card', hidden: true },
+        el('div', { class: 'sec' }, lbl('package', 'Available repositories'), loadCatalog), available);
     root.classList.add('v-view');
     root.append(
-        el('div', { class: 'card' }, el('div', { class: 'sec' }, lbl('settings-2', 'Installed repositories')), installed),
-        el('div', { class: 'card' }, el('div', { class: 'sec' }, lbl('package', 'Available repositories'), loadCatalog), available),
+        el('div', { class: 'card' },
+            el('div', { class: 'sec' }, lbl('download', 'dnconfig installer'), setup),
+            el('div', { class: 'prow dim', text: 'Download the latest installer and choose setup steps and repositories in the terminal.' })),
+        installedCard,
+        availableCard,
         status,
         output,
     );
@@ -24,21 +33,22 @@ export function mountDnconfig(root, ctx) {
 
     function actions() {
         if (root.hidden) return;
+        if (!detected) return ctx.setPageActions([]);
         const refresh = ib('refresh-cw', 'Refresh dnconfig status', { disabled: busy });
         const pull = btn('download', 'Pull updates', { disabled: busy });
         const sync = btn('refresh-cw', 'Sync all', { disabled: busy || !changes.size });
         const update = btn('package', 'Update dnconfig', { disabled: busy });
-        const setup = btn('square-terminal', 'Interactive setup', { disabled: busy });
         refresh.addEventListener('click', () => run('status'));
         pull.addEventListener('click', () => run('pull'));
         sync.addEventListener('click', () => run('sync'));
         update.addEventListener('click', () => run('self-update'));
-        setup.addEventListener('click', ctx.openDnconfigSetup);
-        ctx.setPageActions([refresh, pull, sync, update, setup]);
+        ctx.setPageActions([refresh, pull, sync, update]);
     }
 
     function render() {
         const row = (name, detail, action) => el('div', { class: 'prow' }, el('div', {}, name, detail), action);
+        installedCard.hidden = availableCard.hidden = !detected;
+        setup.disabled = busy;
         loadCatalog.disabled = busy;
         installed.replaceChildren(...[...changes].map(([repository, { revision, files }]) => {
             const sync = btn('refresh-cw', 'Sync', { disabled: busy, 'aria-label': `Sync ${repository}` });
@@ -131,7 +141,7 @@ export function mountDnconfig(root, ctx) {
                 const { available } = await ctx.operate({ action: 'dnconfig.probe' }, { background: true });
                 if (scope !== request) return;
                 detected = available;
-                ctx.updateDnconfigMenu(available);
+                if (available && !root.hidden) run('status');
                 if (!available) scope = null;
             } catch {
                 if (scope === request) scope = null;
@@ -146,11 +156,12 @@ export function mountDnconfig(root, ctx) {
             status.textContent = '';
             output.hidden = true;
             output.textContent = '';
-            ctx.updateDnconfigMenu(false);
+            render();
         },
         show() {
             render();
-            run('status');
+            if (detected) run('status');
+            else this.detect();
         },
     };
 }

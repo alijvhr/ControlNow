@@ -15,7 +15,7 @@ The installed app supports hybrid post-quantum key exchange with ML-KEM and SNTR
 - **Journal** searches messages with `journalctl` and filters by unit, time range, priority, or current boot. Use **Load older** to continue through results.
 - **Systemd** searches installed and loaded units. Select a unit to open its configuration files, view its journal, or run start, stop, reload, restart, enable, or disable. Use **Daemon reload** after editing unit files. Actions use the connected account's existing systemd permissions.
 - **Nginx → Logs** reads recent lines from accessible default and configured access and error log files. Select the file and line count, then filter the loaded lines.
-- **dnconfig** appears when the connected host has dnconfig installed. View local changes and available repositories, install a repository, pull updates, sync, or update dnconfig. Use **Interactive setup** for token prompts or password-based sudo. GUI commands use root or passwordless sudo.
+- **dnconfig → Interactive install** downloads the latest installer on the connected host and opens its terminal checklist for setup steps and repositories. The installer can prompt for a token or sudo password. Once dnconfig is installed, the page also shows local changes and available repositories and offers pull, sync, and update actions. Those actions use root or passwordless sudo.
 - **Docker → Logs** and **Compose → Logs** use xterm to display ANSI colors and formatting.
 - **Compose → Edit file** opens the project's discovered Compose YAML in the editor. After saving, use the project's Compose actions to apply changes.
 - **Overview → Mounted filesystems** shows capacity, usage, and available space for local mounts.

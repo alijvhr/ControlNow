@@ -1,7 +1,15 @@
 /* Contract: detect dnconfig on the connected host and execute its supported GUI operations. */
 const findExecutable = 'tool=/usr/local/bin/dnconfig; if [ ! -x "$tool" ]; then tool=$(command -v dnconfig); fi; [ -n "$tool" ] && [ -x "$tool" ]';
 export const dnconfigRepository = /^config-[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/;
-export const dnconfigSetup = `if ${findExecutable}; then if [ "$(id -u)" -eq 0 ]; then "$tool"; else sudo -- "$tool"; fi; else echo 'dnconfig is unavailable on this server.'; fi`;
+const bootstrapUrl = 'https://git.alijvhr.ir/operations/config/raw/branch/main/install.sh';
+export const dnconfigSetup = `(
+    installer=$(mktemp) || exit 1;
+    trap 'rm -f -- "$installer"' EXIT;
+    printf '%s\\n' 'Downloading the latest dnconfig installer…';
+    curl -qfsSL --connect-timeout 15 --max-time 120 -o "$installer" '${bootstrapUrl}' || exit 1;
+    bash -n "$installer" || exit 1;
+    if [ "$(id -u)" -eq 0 ]; then bash -s < "$installer"; else sudo -- bash -s < "$installer"; fi
+)`.trim().split('\n').map((line) => line.trim()).join(' ');
 
 export async function dnconfigOperation(profile, body, command) {
     const action = body.action.slice('dnconfig.'.length);
