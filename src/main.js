@@ -407,6 +407,7 @@ const showView = (view) => {
         }, gracePeriod);
     }
     const previous = state.view;
+    if (previous === 'terminal' && view !== previous) $('[data-terminal-new]').open = false;
     if (previous !== view) views[previous]?.hide?.();
     state.view = view;
     $('[data-app]').dataset.activeView = view;
@@ -521,6 +522,7 @@ const disposeShell = (socket) => {
 };
 const clearHost = (message = '', retainShell = false) => {
     resetTerminalModifiers();
+    $('[data-terminal-new]').open = false;
     const socket = state.socket;
     if (socket && retainShell && socket.ready && socket.expiresAt > Date.now()) {
         clearInterval(socket.inventoryTimer);
@@ -703,6 +705,7 @@ const openTerminalTab = async (title, target, command) => {
     if (!connected()) return;
     const host = state.socket;
     const socket = createShell(host.profile, title);
+    socket.tmuxId = target?.tmuxId;
     host.tabs.push(socket);
     activateTerminal(socket);
     showView('terminal');
@@ -720,6 +723,7 @@ const openTerminalTab = async (title, target, command) => {
             socket.terminal.writeln(`\r\n${event.message}`);
         } else if (event.kind === 'closed') {
             socket.ready = false;
+            socket.tmuxId = null;
             socket.terminal.writeln('\r\nShell closed.');
         }
     };
@@ -728,7 +732,54 @@ const openTerminalTab = async (title, target, command) => {
         await socket.start();
         if (socket.disposed) await socket.close();
     } catch (error) {
+        socket.tmuxId = null;
         if (!socket.disposed) socket.terminal.writeln(`\r\n${error.message ?? String(error)}`);
+    }
+};
+const tmuxSessionIsOpen = (host, session) =>
+    [host, ...state.parkedShells.values()].some((socket) => {
+        const profile = socket.profile;
+        if (profile.host !== host.profile.host || profile.port !== host.profile.port ||
+            profile.username !== host.profile.username) return false;
+        return (!panelMode && socket.shellReady && profile.persistent &&
+            session.name === `controlnow-${profile.id.toLowerCase()}`) ||
+            socket.tabs.some((tab) => tab.tmuxId === session.id);
+    });
+const openTmuxSession = (host, session) => {
+    if (state.socket !== host || tmuxSessionIsOpen(host, session)) return;
+    openTerminalTab(`tmux · ${session.name}`, { tmuxId: session.id });
+};
+const newTmuxSession = async (host) => {
+    try {
+        const { items: [session] } = await operate(host.profile, { action: 'tmux.create' }, { label: 'Create tmux session' });
+        if (!session) throw new Error('tmux did not return the new session ID.');
+        openTmuxSession(host, session);
+    } catch (error) {
+        if (state.socket === host) toast(error.message ?? String(error));
+    }
+};
+const pickTmuxSession = async (host) => {
+    const status = el('p', { role: 'status', text: 'Loading tmux sessions…' });
+    const list = el('div', { class: 'menu', hidden: true });
+    const body = el('div', { class: 'terminal-tmux-sessions' }, status, list);
+    const sheet = ui.openSheet({ title: 'Attach to tmux', icon: 'square-terminal', body, size: 'sm' });
+    try {
+        const { items } = await operate(host.profile, { action: 'tmux.list' }, { background: true });
+        if (!sheet.element.open) return;
+        if (state.socket !== host) return sheet.close();
+        const available = items.filter((session) => !tmuxSessionIsOpen(host, session));
+        status.textContent = available.length ? '' : 'No tmux sessions available to attach.';
+        list.hidden = !available.length;
+        list.replaceChildren(...available.map((session) => {
+            const button = el('button', { type: 'button', text: session.name });
+            button.addEventListener('click', () => {
+                sheet.close();
+                openTmuxSession(host, session);
+            });
+            return button;
+        }));
+    } catch (error) {
+        if (sheet.element.open) status.textContent = error.message ?? String(error);
     }
 };
 const closeTerminalTab = (socket) => {
@@ -1803,6 +1854,13 @@ const syncThemeControls = () => {
 document.addEventListener('themechange', syncThemeControls);
 document.addEventListener('keydown', (event) => {
     if (panelMode && !connected()) return;
+    const terminalMenu = $('[data-terminal-new]');
+    if (event.key === 'Escape' && terminalMenu.open) {
+        event.preventDefault();
+        terminalMenu.open = false;
+        $('summary', terminalMenu).focus();
+        return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.target.closest?.('.xterm')) {
         event.preventDefault();
         openPalette();
@@ -1836,6 +1894,8 @@ document.addEventListener('input', (event) => {
     if (event.target.matches('[data-file-filter]')) renderFileEntries();
 });
 document.addEventListener('click', async (event) => {
+    const terminalMenu = $('[data-terminal-new]');
+    if (terminalMenu.open && !terminalMenu.contains(event.target)) terminalMenu.open = false;
     const row = event.target.closest('[data-file-entry], [data-nginx-file]');
     const button = event.target.closest('button');
     if (row && (!button || button.matches('[data-file-open]'))) {
@@ -1853,7 +1913,14 @@ document.addEventListener('click', async (event) => {
     if (button.matches('[data-panel-restart-shell]')) state.socket?.restartShell?.();
     if (button.matches('[data-terminal-tab]')) activateTerminal(terminalTabs()[Number(button.dataset.terminalTab)]);
     if (button.matches('[data-terminal-close]')) closeTerminalTab(terminalTabs()[Number(button.dataset.terminalClose)]);
-    if (button.matches('[data-terminal-new]')) openTerminalTab('Host shell', { independent: true });
+    if (button.matches('[data-terminal-open]') && connected()) {
+        terminalMenu.open = false;
+        $('summary', terminalMenu).focus();
+        const action = button.dataset.terminalOpen;
+        if (action === 'shell') openTerminalTab('Host shell', { independent: true });
+        if (action === 'tmux') newTmuxSession(state.socket);
+        if (action === 'attach') pickTmuxSession(state.socket);
+    }
     if (button.matches('[data-palette]')) openPalette();
     if (button.matches('[data-server-switch]')) openServerSwitcher();
     if (button.matches('[data-more]')) openMore();

@@ -10,7 +10,7 @@ export const native = isTauri();
 export const hostFingerprint = (host, port) =>
     trackActivity('Read SSH host key', () => invoke('ssh_host_fingerprint', { host, port }));
 
-export const terminal = (profile, cols, rows, receive, { vmName = null, containerId = null, independent = false } = {}) => {
+export const terminal = (profile, cols, rows, receive, { vmName = null, containerId = null, tmuxId = null, independent = false } = {}) => {
     let activity;
     const handle = (event) => {
         if (event.kind === 'ready') activity?.complete();
@@ -19,8 +19,8 @@ export const terminal = (profile, cols, rows, receive, { vmName = null, containe
     };
     const id = crypto.randomUUID();
     const events = panelMode ? null : new Channel(handle);
-    const transport = panelMode ? panelTerminal(cols, rows, handle, { vmName, containerId }) : {
-        start: () => invoke('ssh_start', { profile, id, cols, rows, events, vmName, containerId, independent }),
+    const transport = panelMode ? panelTerminal(cols, rows, handle, { vmName, containerId, tmuxId }) : {
+        start: () => invoke('ssh_start', { profile, id, cols, rows, events, vmName, containerId, tmuxId, independent }),
         send: (input) => invoke('ssh_input', { id, input }),
         close: () => invoke('ssh_close', { id }),
     };
@@ -57,6 +57,7 @@ const nativeOperate = createOperator({
 
 const requestOperation = (profile, body, { onProgress } = {}) => {
     if (fileTransferActions.has(body.action)) return requestFileTransfer(profile, body, onProgress);
+    if (panelMode && ['tmux.list', 'tmux.create'].includes(body.action)) return panelRequest('/tmux', body);
     if (panelMode) return panelRequest(body.action === 'files.preview' ? '/files/preview' : '/operate', body);
     if (body?.action === 'files.preview') return invoke('ssh_file_preview', { profile, path: body.path });
     return nativeOperate(profile, body);

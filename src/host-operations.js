@@ -97,10 +97,30 @@ const NGINX_LIST_SCRIPT = [
     'done | xargs -0r sh -c \'for file do if [ -f "$file" ]; then printf "%s\\0%s\\0" "$file" "$(readlink -f -- "$file")"; fi; done\' sh',
 ].join('\n');
 
+const tmuxFormat = quote('#{session_id}\t#{session_name}\t.');
+
 async function dispatch(profile, body, { command, files }) {
     if (!body || typeof body !== 'object' || typeof body.action !== 'string')
         throw fail('action is required');
     const action = body.action;
+    if (action === 'tmux.list' || action === 'tmux.create') {
+        const script = action === 'tmux.create' ? 'tmux -u new-session -d -P -F ' + tmuxFormat :
+            'export LC_ALL=C\n' +
+            'if output=$(tmux -u list-sessions -F ' + tmuxFormat + ' 2>&1); then\n' +
+            '    printf "%s\\n" "$output"\n' +
+            'else\n' +
+            '    case "$output" in\n' +
+            "        'no server running on '*|'error connecting to '*'(No such file or directory)') ;;\n" +
+            '        *) printf "%s\\n" "$output" >&2; exit 1 ;;\n' +
+            '    esac\n' +
+            'fi';
+        const { output } = await command(profile, script);
+        const items = output.split('\n').flatMap((line) => {
+            const match = /^(\$[0-9]+)\t(.*)\t\.$/.exec(line);
+            return match ? [{ id: match[1], name: match[2] }] : [];
+        });
+        return { items };
+    }
     if (action.startsWith('dnconfig.'))
         return dnconfigOperation(profile, body, command);
     if (action.startsWith('systemd.') || action === 'journal.query')

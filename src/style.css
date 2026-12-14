@@ -1594,8 +1594,36 @@ p.empty {
     max-inline-size: 14rem;
 }
 .terminal-tab button,
-.terminal-tabbar > button {
+.terminal-new summary {
     color: var(--term-ink);
+}
+.terminal-new {
+    position: relative;
+}
+.terminal-new summary {
+    list-style: none;
+    cursor: pointer;
+}
+.terminal-new summary::-webkit-details-marker {
+    display: none;
+}
+.terminal-new .menu {
+    position: absolute;
+    z-index: 2;
+    inset-block-start: 100%;
+    inset-inline-end: 0;
+    inline-size: max-content;
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--ink);
+}
+.terminal-tmux-sessions .menu button {
+    block-size: auto;
+    min-block-size: 44px;
+    overflow-wrap: anywhere;
+    text-align: start;
 }
 .terminal-tab [data-terminal-tab] {
     overflow: hidden;

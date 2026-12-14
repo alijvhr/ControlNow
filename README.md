@@ -23,7 +23,9 @@ The installed app supports hybrid post-quantum key exchange with ML-KEM and SNTR
 
 ## Terminal
 
-Use **New host shell** to open another host tab. Open **Shell** from a running Docker container to give it a separate tab. Container sessions try Bash first and then sh. Browser-panel container shells require ControlNow Server 1.4.1 or later.
+Open the terminal’s **+** menu and choose **New host shell** for another host tab, **New tmux session** to start a persistent session, or **Attach to tmux** to pick a live session that is not already open in ControlNow. Closing a tmux tab detaches it so you can reopen it later. The host needs tmux installed, and tmux tabs in the browser panel require ControlNow Server 1.6.0 or later.
+
+Open **Shell** from a running Docker container to give it a separate tab. Container sessions try Bash first and then sh. Browser-panel container shells require ControlNow Server 1.4.1 or later.
 
 Each tab handles xterm colors, keyboard arrows, and the on-screen arrow buttons. Use the font size controls on the terminal toolbar to adjust text on the current device. Use **Snippets** to save, edit, delete, or insert a single-line command. Snippets are stored on the current device. Insertion leaves the command at the prompt for review before pressing Enter.
 

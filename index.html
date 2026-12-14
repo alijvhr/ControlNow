@@ -185,7 +185,14 @@
                             </div>
                             <div class="terminal-tabbar">
                                 <div class="terminal-tabs" role="group" aria-label="Terminal sessions" data-terminal-tabs></div>
-                                <button class="ib" type="button" data-terminal-new title="New host shell" aria-label="New host shell"><i data-icon="plus"></i></button>
+                                <details class="terminal-new" data-terminal-new>
+                                    <summary class="ib" title="New terminal" aria-label="New terminal"><i data-icon="plus"></i></summary>
+                                    <div class="menu">
+                                        <button type="button" data-terminal-open="shell">New host shell</button>
+                                        <button type="button" data-terminal-open="tmux">New tmux session</button>
+                                        <button type="button" data-terminal-open="attach">Attach to tmux</button>
+                                    </div>
+                                </details>
                             </div>
                             <div data-terminal class="terminal"></div>
                             <div class="xkeys" aria-label="Terminal keys">

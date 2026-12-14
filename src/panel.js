@@ -17,7 +17,10 @@ export async function panelRequest(path, body, options) {
         if (response.status === 404 && /^\/terminal\/[^/]+\/container\/start$/.test(path)) {
             throw new Error('Update ControlNow Server to open container terminals.');
         }
-        if (response.status === 401 && /^\/(operate|terminal\/|files\/)/.test(path)) {
+        if (response.status === 404 && path === '/tmux') {
+            throw new Error('Update ControlNow Server to use tmux tabs.');
+        }
+        if (response.status === 401 && /^\/(operate|tmux|terminal\/|files\/)/.test(path)) {
             sessionEvents.dispatchEvent(new Event('expired'));
         }
         const { error } = await response.json().catch(() => ({}));
@@ -45,12 +48,12 @@ export function panelUpload(path, file, onProgress) {
     });
 }
 
-export function panelTerminal(cols, rows, receive, { vmName, containerId }) {
+export function panelTerminal(cols, rows, receive, { vmName, containerId, tmuxId }) {
     const path = `/terminal/${crypto.randomUUID()}`;
     const controller = new AbortController();
     const start = async () => {
-        const startPath = containerId ? `${path}/container/start` : `${path}/start`;
-        const response = await panelRequest(startPath, { cols, rows, vmName, containerId }, { signal: controller.signal });
+        const targetPath = containerId ? '/container' : tmuxId ? '/tmux' : '';
+        const response = await panelRequest(path + targetPath + '/start', { cols, rows, vmName, containerId, tmuxId }, { signal: controller.signal });
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let remaining = '';
         let closed = false;
