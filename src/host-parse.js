@@ -103,24 +103,59 @@ export const parseFilesystems = (output) => ({
     }).sort((a, b) => a.mount.localeCompare(b.mount)),
 });
 
-/* GNU ps (5 columns) or busybox ps (4 columns, no %mem); header lines are skipped. */
-export const parseProcesses = (output) => ({
-    items: rows(output)
-        .flatMap((line) => {
-            const match = line.match(/^\s*(\d+)\s+(\S+)\s+([\d.]+)\s+(?:([\d.]+)\s+)?(.+)$/);
-            return match
-                ? [{
-                      pid: Number(match[1]),
-                      user: match[2],
-                      cpu: num(match[3]),
-                      memory: num(match[4]),
-                      command: match[5].trim(),
-                  }]
-                : [];
-        })
-        .sort((a, b) => b.cpu - a.cpu)
-        .slice(0, 10),
-});
+/* Sections come from PROCESSES_SCRIPT: ps rows, non-host netns, cgroup lines, docker names and two /proc samples 1 s apart. */
+const procIo = (lines) => {
+    const io = {};
+    for (const line of lines) {
+        const m = line.match(/^\/proc\/(\d+)\/io:(read|write)_bytes:\s*(\d+)/);
+        if (m) (io[m[1]] ??= {})[m[2]] = Number(m[3]);
+    }
+    return io;
+};
+const procNet = (lines) => Object.fromEntries(lines.flatMap((line) => {
+    const [ns, rx, tx] = line.trim().split(/\s+/);
+    return ns && tx !== undefined ? [[ns, { rx: num(rx), tx: num(tx) }]] : [];
+}));
+export const parseProcesses = (output) => {
+    const s = sections(output);
+    const names = Object.fromEntries((s.docker ?? []).flatMap((line) => {
+        const [id, name] = line.split('\t');
+        return id && name ? [[id.trim(), name.trim()]] : [];
+    }));
+    const container = {};
+    for (const line of s.cg ?? []) {
+        const m = line.match(/^\/proc\/(\d+)\/cgroup:.*docker[-/]([0-9a-f]{12,})/);
+        if (m) container[m[1]] = names[m[2]] ?? m[2].slice(0, 12);
+    }
+    const netns = Object.fromEntries((s.ns ?? []).flatMap((line) => {
+        const [pid, ns] = line.trim().split(/\s+/);
+        return ns ? [[pid, ns]] : [];
+    }));
+    const [io1, io2, n1, n2] = [procIo(s.a ?? []), procIo(s.b ?? []), procNet(s.na ?? []), procNet(s.nb ?? [])];
+    const diff = (x, y) => (Number.isFinite(x) && Number.isFinite(y) ? Math.max(0, y - x) : null); // samples are 1 s apart
+    return {
+        items: (s.ps ?? [])
+            .flatMap((line) => {
+                const m = line.match(/^\s*(\d+)\s+(\S+)\s+([\d.]+)\s+([\d.]+)\s+(\d+)\s+(.+)$/);
+                if (!m) return [];
+                const ns = netns[m[1]];
+                return [{
+                    pid: Number(m[1]),
+                    user: m[2],
+                    container: container[m[1]] ?? '',
+                    cpu: num(m[3]),
+                    memory: num(m[4]),
+                    rss: Number(m[5]) * 1024,
+                    read: diff(io1[m[1]]?.read, io2[m[1]]?.read),
+                    write: diff(io1[m[1]]?.write, io2[m[1]]?.write),
+                    rx: ns ? diff(n1[ns]?.rx, n2[ns]?.rx) : null,
+                    tx: ns ? diff(n1[ns]?.tx, n2[ns]?.tx) : null,
+                    command: m[6].trim(),
+                }];
+            })
+            .sort((x, y) => y.cpu - x.cpu),
+    };
+};
 
 const WATCHED = ['docker', 'nginx', 'ssh', 'sshd', 'ufw', 'fail2ban', 'libvirtd', 'cron', 'crond'];
 export const parseServices = (output) => ({

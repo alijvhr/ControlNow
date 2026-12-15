@@ -87,6 +87,23 @@ const METRICS_SCRIPT = [
     'true',
 ].join('; ');
 
+/* Per-process usage: ps plus two /proc samples 1 s apart. Network is per non-host netns (container), not per process. */
+const PROCESSES_SCRIPT = [
+    'export LC_ALL=C',
+    'h=$(readlink /proc/1/ns/net 2>/dev/null || readlink /proc/self/ns/net 2>/dev/null)',
+    "nsl=$(ls -l /proc/[0-9]*/ns/net 2>/dev/null | awk -v h=\"$h\" '$NF!=h{split($(NF-2),p,\"/\"); print p[3], $NF}')",
+    'sample() {',
+    '  echo "@@$1"; grep -HE \'^(read|write)_bytes\' /proc/[0-9]*/io 2>/dev/null',
+    '  echo "@@n$1"; printf \'%s\\n\' "$nsl" | awk \'NF&&!s[$2]++{f="/proc/"$1"/net/dev"; rx=tx=0; while((getline l<f)>0){if(l~/:/&&l!~/^ *lo:/){sub(/^[^:]*:/,"",l); split(l,a); rx+=a[1]; tx+=a[9]}} close(f); print $2, rx, tx}\'',
+    '}',
+    'echo @@ps; { ps -eo pid=,user=,pcpu=,pmem=,rss=,args= 2>/dev/null || ps -o pid,user,pcpu,args 2>/dev/null | awk \'NR>1{p=$1;u=$2;c=$3;$1=$2=$3="";sub(/^ +/,"");print p,u,c,0,0,$0}\'; } | cut -c1-300',
+    'echo @@ns; printf \'%s\\n\' "$nsl"',
+    'echo @@cg; grep -HE \'docker[-/][0-9a-f]{12,}\' /proc/[0-9]*/cgroup 2>/dev/null',
+    'echo @@docker; docker ps --no-trunc --format \'{{.ID}}\\t{{.Names}}\' 2>/dev/null',
+    'sample a; sleep 1; sample b',
+    'true',
+].join('\n');
+
 const CPU_LIMIT_FORMAT = '{{.Id}}\t{{.HostConfig.NanoCpus}}\t{{.HostConfig.CpuQuota}}\t{{.HostConfig.CpuPeriod}}\t{{.HostConfig.CpusetCpus}}';
 const NGINX_LIST_SCRIPT = [
     'set -e',
@@ -472,12 +489,7 @@ async function dispatch(profile, body, { command, files }) {
         );
     if (action === 'host.processes')
         return parseProcesses(
-            (
-                await command(
-                    profile,
-                    'ps -eo pid=,user=,pcpu=,pmem=,args= --sort=-pcpu 2>/dev/null || ps -eo pid=,user=,pcpu=,pmem=,args= 2>/dev/null || ps -o pid,user,pcpu,args 2>/dev/null || true',
-                )
-            ).output,
+            (await command(profile, `sh -c ${quote(PROCESSES_SCRIPT)}`, 15000)).output,
         );
     if (action === 'host.services')
         return parseServices(

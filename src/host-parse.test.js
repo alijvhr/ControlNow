@@ -98,15 +98,29 @@ test('parseFilesystems keeps mount names and usage from df while omitting contai
     assert.deepEqual(parseFilesystems('').items, []);
 });
 
-test('parseProcesses sorts GNU ps and survives busybox ps', () => {
-    const gnu = '    1 root      0.0  0.1 /sbin/init splash\n 4242 www-data 12.5  3.2 nginx: worker process\n  77 postgres  1.0  8.0 postgres: main\n';
-    const { items } = parseProcesses(gnu);
-    assert.deepEqual(items[0], { pid: 4242, user: 'www-data', cpu: 12.5, memory: 3.2, command: 'nginx: worker process' });
-    assert.equal(items.length, 3);
-    const busybox = 'PID   USER     %CPU COMMAND\n    1 root      0.0 /sbin/init\n  9 root  2.0 sshd\n';
-    const b = parseProcesses(busybox).items;
-    assert.deepEqual(b.map((p) => [p.pid, p.cpu, p.memory, p.command]), [[9, 2, 0, 'sshd'], [1, 0, 0, '/sbin/init']]);
-    assert.equal(parseProcesses(Array.from({ length: 30 }, (_, i) => `${i + 1} u ${i} 0.0 x`).join('\n')).items.length, 10);
+test('parseProcesses joins containers, io and network rates', () => {
+    const id = 'b'.repeat(64);
+    const out = [
+        '@@ps',
+        '    1 root      0.0  0.1 14436 /sbin/init splash',
+        ' 4242 www-data 12.5  3.2  2048 nginx: worker process',
+        '   77 root 1.0 8.0 0 [kthread]',
+        '@@ns', '4242 net:[9]',
+        '@@cg', `/proc/4242/cgroup:0::/system.slice/docker-${id}.scope`, `/proc/9/cgroup:12:cpu:/docker/${'c'.repeat(64)}`,
+        '@@docker', `${id}\tweb-1`,
+        '@@a', '/proc/1/io:read_bytes: 100', '/proc/1/io:write_bytes: 10', '/proc/4242/io:read_bytes: 0', '/proc/4242/io:write_bytes: 0',
+        '@@na', 'net:[9] 1000 500',
+        '@@b', '/proc/1/io:read_bytes: 4196', '/proc/1/io:write_bytes: 10', '/proc/4242/io:read_bytes: 5', '/proc/4242/io:write_bytes: 6',
+        '@@nb', 'net:[9] 3000 800',
+    ].join('\n');
+    const { items } = parseProcesses(out);
+    assert.deepEqual(items.map((p) => p.pid), [4242, 77, 1]);
+    assert.deepEqual(items[0], {
+        pid: 4242, user: 'www-data', container: 'web-1', cpu: 12.5, memory: 3.2, rss: 2048 * 1024,
+        read: 5, write: 6, rx: 2000, tx: 300, command: 'nginx: worker process',
+    });
+    assert.deepEqual([items[2].container, items[2].read, items[2].write, items[2].rx], ['', 4096, 0, null]);
+    assert.equal(items[1].read, null);
     assert.deepEqual(parseProcesses('').items, []);
 });
 
