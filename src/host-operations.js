@@ -1,5 +1,6 @@
 /* Contract: validate panel operations and dispatch host commands through the selected transport. */
 import { UFW_RULE_EDITOR } from './firewall.js';
+import { buildUfwRule } from './firewall-rule.js';
 import { systemdOperation } from './systemd-operations.js';
 import { nginxLogFiles } from './nginx-log-files.js';
 import { fileOperation } from './file-operations.js';
@@ -446,7 +447,8 @@ async function dispatch(profile, body, { command, files }) {
             throw fail('Enter a single UFW rule.');
         return command(profile, `${editor} ${quote(body.previous)} ${quote(body.expression)}`);
     }
-    if (action === 'firewall.allow' || action === 'firewall.delete') {
+    if (action === 'firewall.allow') return command(profile, buildUfwRule(body));
+    if (action === 'firewall.delete') {
         const port = Number(body.port);
         if (
             !Number.isInteger(port) ||
@@ -457,7 +459,7 @@ async function dispatch(profile, body, { command, files }) {
             throw fail('Invalid port or protocol');
         return command(
             profile,
-            `exec 9</etc/ufw; flock -x 9 && ufw ${action.endsWith('delete') ? '--force delete allow' : 'allow'} ${port}/${body.protocol}`,
+            `exec 9</etc/ufw; flock -x 9 && ufw --force delete allow ${port}/${body.protocol}`,
         );
     }
     if (action === 'host.metrics')

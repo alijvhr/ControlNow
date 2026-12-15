@@ -1491,27 +1491,24 @@ const openSslSheet = () => {
 };
 const openRuleSheet = () => {
     if (!connected()) return;
-    let protocol = 'tcp';
-    const seg = el('div', { class: 'seg2' }, ...['tcp', 'udp'].map((value) =>
-        el('button', { type: 'button', 'aria-pressed': String(value === protocol), text: value.toUpperCase() })));
-    seg.addEventListener('click', (event) => {
-        const pressed = event.target.closest('button');
-        if (!pressed) return;
-        protocol = pressed.textContent.toLowerCase();
-        [...seg.children].forEach((child) => child.setAttribute('aria-pressed', String(child === pressed)));
-    });
+    const select = (label, name, values) =>
+        el('label', { class: 'fld' }, el('span', { text: label }),
+            el('select', { class: 'in', name }, ...values.map((value) => el('option', { value, text: value, ...(value === 'tcp' || value === 'allow' ? { selected: '' } : {}) }))));
     const body = el('div', { class: 'form-col' },
-        field('Port', { name: 'port', type: 'number', min: '1', max: '65535', placeholder: '443' }),
-        el('div', { class: 'fld' }, el('span', { text: 'Protocol' }), seg));
+        select('Action', 'action_type', ['allow', 'deny', 'reject', 'limit']),
+        select('Protocol', 'protocol', ['any', 'tcp', 'udp']),
+        field('From (IP/CIDR or any)', { name: 'from', placeholder: 'any' }),
+        field('From port', { name: 'from_port', placeholder: 'any' }),
+        field('To (IP/CIDR or any)', { name: 'to', placeholder: 'any' }),
+        field('To port (80, 8000:8100, 80,443)', { name: 'to_port', placeholder: '443' }));
     openForm({
-        title: 'Allow incoming port',
+        title: 'Add firewall rule',
         icon: 'shield-check',
         body,
-        label: 'Allow',
+        label: 'Add rule',
         onSubmit: () => {
-            const port = Number(body.querySelector('[name="port"]').value);
-            if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a port between 1 and 65535.');
-            return runResourceAction('firewall', { label: 'Allow rule', action: 'firewall.allow', args: { port, protocol } });
+            const args = Object.fromEntries([...body.querySelectorAll('[name]')].map((input) => [input.name, input.value.trim()]));
+            return runResourceAction('firewall', { label: 'Add rule', action: 'firewall.allow', args });
         },
     });
 };
