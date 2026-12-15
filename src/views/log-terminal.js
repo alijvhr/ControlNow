@@ -34,6 +34,14 @@ export const mountLogTerminal = (element) => {
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
+    const selected = () => terminal.getSelection();
+    terminal.attachCustomKeyEventHandler((event) => {
+        if (event.type === 'keydown' && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && selected()) {
+            navigator.clipboard?.writeText(selected()).catch(() => {});
+            return false;
+        }
+        return true;
+    });
     const resize = () => {
         if (element.clientWidth && element.clientHeight) fit.fit();
     };
@@ -55,6 +63,8 @@ export const mountLogTerminal = (element) => {
                 if (output === next) terminal.scrollToLine(Math.max(0, terminal.buffer.active.baseY - distance));
             });
         },
+        // Copy button: the selection, else the whole filtered log without colour codes.
+        text: () => selected() || (output ?? '').replace(escapeSequence, ''),
         dispose() {
             observer.disconnect();
             document.removeEventListener('themechange', updateTheme);

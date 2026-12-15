@@ -111,7 +111,7 @@ export const mountDockerView = (root, ctx) => {
         r.actions.replaceChildren(live ? a('square', 'Stop', 'stop') : a('play', 'Start', 'start'), a('rotate-cw', 'Restart', 'restart'), a('scroll-text', 'Logs', 'logs'), a('ellipsis-vertical', 'More', 'menu'));
     };
     const makeRow = (c) => {
-        const r = { dot: dot(), name: el('div', { class: 't1' }), image: el('div', { class: 't2' }), cpuTxt: el('span'), cpuBar: bar(0), memTxt: el('span'), memBar: bar(0, 'var(--accent)'),
+        const r = { dot: dot(), name: el('div', { class: 't1' }), image: el('div', { class: 't2' }), cpuTxt: el('div', { class: 'mt' }), cpuBar: bar(0), memTxt: el('div', { class: 'mt' }), memBar: bar(0, 'var(--accent)'),
             pids: el('span', { class: 'mono' }), rx: el('span'), tx: el('span'), ports: el('div', { class: 'ports' }), actions: el('div', { class: 'ra' }), portSig: null, actionSig: null };
         r.el = tr([
             r.dot, el('div', {}, r.name, r.image), el('div', { class: 'mt' }, r.cpuTxt, r.cpuBar), el('div', { class: 'mt' }, r.memTxt, r.memBar), r.pids,
@@ -125,9 +125,9 @@ export const mountDockerView = (root, ctx) => {
         r.name.textContent = c.name;
         r.image.textContent = c.image;
         r.image.title = c.image;
-        r.cpuTxt.replaceChildren(...cpuReading(s));
+        r.cpuTxt.replaceChildren(...(s?.cpuLimit ? [el('span', { class: 'dim', text: cpuLimitText(s.cpuLimit) })] : []), fmtPercent(s?.cpu, 2));
         r.cpuBar.set(s?.cpu ?? 0);
-        r.memTxt.replaceChildren(s ? fmtBytes(s.memoryUsed) : '—', el('span', { class: 'dim', text: s ? ` / ${fmtBytes(s.memoryLimit)}` : '' }));
+        r.memTxt.replaceChildren(...(s?.memoryLimit ? [el('span', { class: 'dim', text: fmtBytes(s.memoryLimit) })] : []), s ? fmtBytes(s.memoryUsed) : '—');
         r.memBar.set(s ? s.memoryPercent : 0, 'var(--accent)');
         r.pids.textContent = s ? String(s.pids) : '—';
         r.rx.textContent = s ? fmtBytes(s.networkRx) : '—';
@@ -335,8 +335,9 @@ export const mountDockerView = (root, ctx) => {
             insps.set(host, rec);
             if (state.itab === 'logs') {
                 const box = el('div', { class: 'docker-log-terminal tail', 'aria-label': 'Container log preview' });
-                rec.body.append(box, btn('maximize-2', 'Open full logs', { 'data-docker-act': 'logs', 'data-id': c.id }));
                 rec.logs = mountLogTerminal(box);
+                rec.body.addEventListener('click', (ev) => { if (ev.target.closest('[data-docker-copy]')) copy(rec.logs.text()); });
+                rec.body.append(box, el('div', { class: 'ra' }, btn('copy', 'Copy', { 'data-docker-copy': '' }, 'ghost'), btn('maximize-2', 'Open full logs', { 'data-docker-act': 'logs', 'data-id': c.id })));
             }
         } else if (state.itab !== 'stats' && state.itab !== 'logs') return;
         if (rec.logs) rec.logs.update(state.logText?.id === c.id ? state.logText.output : 'Loading…');
@@ -491,10 +492,12 @@ export const mountDockerView = (root, ctx) => {
         const input = el('input', { class: 'in', placeholder: 'Filter lines', 'aria-label': 'Filter log lines', autocomplete: 'off' });
         const follow = el('input', { type: 'checkbox', checked: true });
         const box = el('div', { class: 'docker-log-terminal full', 'aria-label': 'Container logs' });
-        const body = el('div', { class: 'v-view logs-sheet' }, el('div', { class: 'toolbar' }, input, el('label', { class: 'follow' }, follow, 'Follow')), box);
+        const copyBtn = btn('copy', 'Copy', {}, 'ghost');
+        const body = el('div', { class: 'v-view logs-sheet' }, el('div', { class: 'toolbar' }, input, el('label', { class: 'follow' }, follow, 'Follow'), copyBtn), box);
         const sheet = ctx.ui.openSheet({ title: `Logs · ${c.name}`, subtitle: c.image, icon: 'scroll-text', body, kind: 'full', actions: [] });
         fullLogs = sheet;
         const logs = mountLogTerminal(box);
+        copyBtn.addEventListener('click', () => copy(logs.text()));
         let output = 'Loading…';
         let loading = false;
         const paint = () => logs.update(output, input.value);

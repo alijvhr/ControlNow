@@ -965,7 +965,7 @@ const composeCard = (item, actions) => {
         el('div', { class: 'acts' },
             el('div', { class: 'ra' }, ...actions),
             el('div', { class: 'ra' },
-                ...(item.configPath ? [btn('pencil', 'Edit file', { 'data-compose-edit': item.configPath }, 'ghost')] : []),
+                ...(item.configPath ? [btn('pencil', 'Edit file', { 'data-compose-edit': item.configPath, 'data-compose-override': item.overridePath ?? '', 'data-compose-env': item.envPath ?? '' }, 'ghost')] : []),
                 btn('container', 'Containers', { 'data-compose-containers': item.project }, 'ghost'))));
 };
 const vmCard = (item, actions) => {
@@ -1967,7 +1967,18 @@ document.addEventListener('click', async (event) => {
             .catch((error) => toast(error.message));
     if (button.matches('[data-disconnect]') && (await canCloseFile())) clearHost();
     pageActs[button.dataset.pageAct]?.();
-    if (button.dataset.composeEdit) await editFile('files.read', button.dataset.composeEdit, button);
+    if (button.dataset.composeEdit) {
+        const { composeEdit: file, composeOverride: override, composeEnv: env } = button.dataset;
+        if (!override && !env) await editFile('files.read', file, button);
+        else
+            ui.openMenu({
+                title: 'Edit file',
+                icon: 'pencil',
+                items: [['Compose file', file, 'file-code'], ['Compose override', override, 'file-diff'], ['.env', env, 'file-cog']]
+                    .filter(([, path]) => path)
+                    .map(([label, path, iconName]) => ({ label, icon: iconName, onSelect: () => editFile('files.read', path, button) })),
+            });
+    }
     if (button.dataset.composeContainers != null) {
         views.docker?.setProject?.(button.dataset.composeContainers);
         showView('docker');

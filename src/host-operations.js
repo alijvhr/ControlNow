@@ -25,6 +25,7 @@ import {
 
 const fail = (message, statusCode = 400) =>
     Object.assign(new Error(message), { statusCode });
+const COMPOSE_OVERRIDES = ['compose.override.yaml', 'compose.override.yml', 'docker-compose.override.yaml', 'docker-compose.override.yml'];
 const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
 const name = (value, label = 'name') => {
     if (
@@ -192,14 +193,14 @@ async function dispatch(profile, body, { command, files }) {
     if (action === 'compose.list') {
         const { output } = await command(
             profile,
-            `for dir in /opt/services/*; do [ -d "$dir" ] || continue; found=; for file in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do if [ -f "$dir/$file" ]; then found=$file; break; fi; done; [ -n "$found" ] || continue; states=$(cd -- "$dir" && docker compose ps -a --format '{{.State}}' 2>/dev/null) || states=unknown; states=$(printf '%s' "$states" | tr '\\n' ','); printf '%s\\t%s\\t%s\\n' "\${dir##*/}" "$found" "$states"; done`,
+            `for dir in /opt/services/*; do [ -d "$dir" ] || continue; found=; for file in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do if [ -f "$dir/$file" ]; then found=$file; break; fi; done; [ -n "$found" ] || continue; states=$(cd -- "$dir" && docker compose ps -a --format '{{.State}}' 2>/dev/null) || states=unknown; states=$(printf '%s' "$states" | tr '\\n' ','); over=; for file in compose.override.yaml compose.override.yml docker-compose.override.yaml docker-compose.override.yml; do if [ -f "$dir/$file" ]; then over=$file; break; fi; done; env=; [ -f "$dir/.env" ] && env=.env; printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "\${dir##*/}" "$found" "$states" "$over" "$env"; done`,
         );
         return {
             items: output
                 .split('\n')
                 .filter(Boolean)
                 .map((line) => {
-                    const [service, file, states = ''] = line.split('\t');
+                    const [service, file, states = '', override = '', env = ''] = line.split('\t');
                     const values = [
                         ...new Set(states.split(',').filter(Boolean)),
                     ].sort();
@@ -216,6 +217,9 @@ async function dispatch(profile, body, { command, files }) {
                         name: service,
                         detail: file,
                         configPath: file ? `/opt/services/${service}/${file}` : null,
+                        // Only allowlisted names reach a path; anything else the shell printed is dropped.
+                        overridePath: COMPOSE_OVERRIDES.includes(override) ? `/opt/services/${service}/${override}` : null,
+                        envPath: env === '.env' ? `/opt/services/${service}/.env` : null,
                         status,
                         tone: values.some(
                             (state) => lifecycle(state) === 'warning',
