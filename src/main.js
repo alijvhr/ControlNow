@@ -283,39 +283,73 @@ const fileIcons = { directory: 'folder', file: 'file-text', symlink: 'link' };
 const fileCols = [
     { label: 'Name', w: 'minmax(180px, 1fr)', icon: 'file', m: 1 },
     { label: 'Type', w: '110px' },
+    { label: 'Size', w: '80px' },
     { label: '', w: '88px', m: 1 },
 ];
+const fileParent = (path) => path.replace(/\/[^/]+\/?$/, '') || '/';
+let fileActive = null; // name of the keyboard-highlighted row ('..' = parent)
 const renderFileEntries = () => {
     if (!state.directoryLoaded) return;
     const list = $('[data-file-list]');
-    const query = $('[data-file-filter]').value.toLowerCase();
+    const filter = $('[data-file-filter]');
+    const query = filter.value.toLowerCase();
     const entries = state.directoryEntries.filter((entry) => entry.name.toLowerCase().includes(query));
+    if (!query && state.directory !== '/') entries.unshift({ name: '..', type: 'parent' });
+    if (!entries.some((entry) => entry.name === fileActive)) fileActive = query ? entries[0]?.name ?? null : null;
+    filter.removeAttribute('aria-activedescendant');
     if (!entries.length) {
         list.replaceChildren(empty('folder-open', query ? 'No matching files.' : 'This directory is empty.'));
         return;
     }
     const { root, tl } = makeTable(fileCols);
-    entries.forEach((entry) => {
-        const openable = ['directory', 'file'].includes(entry.type);
-        const size = fileExplorer.sizeFor(fileChild(state.directory, entry.name));
-        const detail = [entry.type, size].filter(Boolean).join(' · ');
-        const name = el(openable ? 'button' : 'div', openable ? { class: 't1 file-entry-open', type: 'button', 'data-file-open': true } : { class: 't1' },
-            el('span', { class: `fic${entry.type === 'directory' ? ' dir' : ''}` }, icon(fileIcons[entry.type] ?? 'file')),
+    tl.setAttribute('role', 'listbox');
+    tl.firstChild.setAttribute('role', 'presentation');
+    entries.forEach((entry, index) => {
+        const parentRow = entry.type === 'parent';
+        const openable = parentRow || ['directory', 'file'].includes(entry.type);
+        // Precise du sizes override the ls size.
+        const size = parentRow ? '' : fileExplorer.sizeFor(fileChild(state.directory, entry.name)) ?? entry.size ?? '';
+        const detail = [parentRow ? 'parent' : entry.type, size].filter(Boolean).join(' · ');
+        const name = el(openable ? 'button' : 'div', openable ? { class: 't1 file-entry-open', type: 'button', 'data-file-open': true, tabindex: '-1' } : { class: 't1' },
+            el('span', { class: `fic${entry.type !== 'file' && entry.type !== 'symlink' ? ' dir' : ''}` }, icon(parentRow ? 'arrow-up' : fileIcons[entry.type] ?? 'file')),
             el('span', { text: entry.name }));
-        tl.append(tr([
+        const row = tr([
             el('div', null, name, el('div', { class: 'msub' }, el('span', { text: detail }))),
-            el('span', { class: 'dim', text: detail }),
+            el('span', { class: 'dim', text: parentRow ? 'parent' : entry.type }),
+            el('span', { class: 'dim', text: size }),
             el('div', { class: 'file-explorer-actions' },
                 entry.type === 'file' ? ib('download', `Download ${entry.name}`, { 'data-file-download': entry.name }) : null,
-                openable || entry.type === 'symlink' ? fileExplorer.entryActions(entry) : null),
-        ], fileCols, openable
-            ? { 'data-file-entry': entry.name, 'data-file-type': entry.type }
-            : {}));
+                !parentRow && (openable || entry.type === 'symlink') ? fileExplorer.entryActions(entry) : null),
+        ], fileCols, {
+            'data-file-row': entry.name, id: `file-row-${index}`, role: 'option', 'aria-selected': String(entry.name === fileActive),
+            ...(openable ? { 'data-file-entry': entry.name, 'data-file-type': entry.type } : {}),
+        });
+        if (entry.name === fileActive) {
+            row.classList.add('sel');
+            filter.setAttribute('aria-activedescendant', row.id);
+        }
+        tl.append(row);
     });
     list.replaceChildren(root);
 };
+const moveFileActive = (step) => {
+    const rows = $$('[data-file-list] [role=option]');
+    if (!rows.length) return;
+    const current = rows.findIndex((row) => row.getAttribute('aria-selected') === 'true');
+    const next = rows[current < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, current + step))];
+    fileActive = next.dataset.fileRow;
+    rows.forEach((row) => {
+        row.setAttribute('aria-selected', String(row === next));
+        row.classList.toggle('sel', row === next);
+    });
+    $('[data-file-filter]').setAttribute('aria-activedescendant', next.id);
+    next.scrollIntoView({ block: 'nearest' });
+};
 const showEntries = (data) => {
-    if (state.directory !== data.path) $('[data-file-filter]').value = '';
+    if (state.directory !== data.path) {
+        $('[data-file-filter]').value = '';
+        fileActive = null;
+    }
     state.directory = data.path;
     state.directoryEntries = [...data.entries].sort(
         (a, b) =>
@@ -374,7 +408,13 @@ const pageSetups = {
     compose: () => setPageActions([refreshAction()]),
     vms: () => setPageActions([refreshAction()]),
     files: () => {
-        if ($('[data-file-explorer]').hidden) setFab({ icon: 'file-plus', label: 'New file', onClick: () => openNewFile() });
+        if ($('[data-file-explorer]').hidden) setFab({ icon: 'plus', label: 'New file or directory', onClick: () => ui.openMenu({
+            title: 'Create',
+            items: [
+                { label: 'New file', icon: 'file-plus', onSelect: () => openNewFile() },
+                { label: 'New directory', icon: 'folder-plus', onSelect: () => openNewDirectory() },
+            ],
+        }) });
     },
     nginx: () => setPageActions([
         refreshAction(),
@@ -1566,6 +1606,38 @@ const openNewFile = () => {
         },
     });
 };
+const openNewDirectory = () => {
+    if (!connected()) return;
+    const body = el('div', { class: 'form-col' }, field('Directory name', { name: 'name', placeholder: 'backups' }));
+    openForm({
+        title: 'New directory',
+        subtitle: state.directory,
+        icon: 'folder-plus',
+        body,
+        label: 'Create directory',
+        onSubmit: async (sheet) => {
+            const name = body.querySelector('input').value;
+            if (!state.directoryLoaded || state.directoryRequest)
+                throw new Error('Browse to a directory before creating a directory.');
+            if (!name || name === '.' || name === '..' || /[/\r\n]/.test(name))
+                throw new Error('Enter a directory name without slashes or line breaks.');
+            const directory = state.directory;
+            const socket = state.socket;
+            sheet.close();
+            try {
+                await operate(selectedProfile(), { action: 'files.mkdir', path: directory, name }, { label: `Create ${name}` });
+                toast('Directory created.');
+            } catch (error) {
+                if (state.socket === socket) toast(error.message ?? String(error));
+            }
+            if (state.socket === socket) {
+                fileExplorer.invalidate();
+                if (state.directory === directory && !state.directoryRequest) browseDirectory(directory);
+            }
+            return false;
+        },
+    });
+};
 const updateEditorViewport = () => {
     const viewport = window.visualViewport;
     const panel = $('[data-file-editor]');
@@ -1874,6 +1946,30 @@ document.addEventListener('keydown', (event) => {
         renderFileEntries();
         return;
     }
+    // Arrows work from any focus outside text fields (e.g. right after clicking the sidebar), then hand focus to the filter so Enter opens the row.
+    if (state.view === 'files' && $('[data-file-explorer]').hidden && connected() && (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
+        !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+        (target.matches?.('[data-file-filter]') || !target.closest?.('input, textarea, select, [contenteditable], dialog, [role=menu], [role=tablist], .xterm, .CodeMirror'))) {
+        event.preventDefault();
+        moveFileActive(event.key === 'ArrowDown' ? 1 : -1);
+        $('[data-file-filter]').focus();
+        return;
+    }
+    if (state.view === 'files' && $('[data-file-explorer]').hidden && connected() && !event.isComposing &&
+        !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+        (target.matches?.('[data-file-filter]') || !target.closest?.('input, textarea, select, button, a, summary, [contenteditable], dialog, .xterm, .CodeMirror'))) {
+        const filter = $('[data-file-filter]');
+        if (event.key === 'Enter' && fileActive !== null) {
+            event.preventDefault();
+            $('[data-file-list] [role=option][aria-selected=true] [data-file-open]')?.click();
+            return;
+        }
+        if (event.key === 'Backspace' && !filter.value && state.directoryLoaded && state.directory !== '/') {
+            event.preventDefault();
+            browseDirectory(fileParent(state.directory));
+            return;
+        }
+    }
     if (event.key === '/' && !target.closest?.('input, textarea, select, .xterm, .CodeMirror, dialog')) {
         const filter = $$('[data-screen]:not([hidden]) :is([data-server-search], [data-docker-filter], [data-systemd-search], [data-journal-search])').find((input) => input.offsetParent);
         if (filter) {
@@ -1897,6 +1993,7 @@ document.addEventListener('click', async (event) => {
     const button = event.target.closest('button');
     if (row && (!button || button.matches('[data-file-open]'))) {
         if (row.dataset.nginxFile) await editFile('files.read', row.dataset.nginxFile, row);
+        else if (row.dataset.fileType === 'parent') browseDirectory(fileParent(state.directory));
         else if (row.dataset.fileType === 'directory') browseDirectory(`${state.directory.replace(/\/$/, '')}/${row.dataset.fileEntry}`);
         else editFile('files.preview', `${state.directory.replace(/\/$/, '')}/${row.dataset.fileEntry}`, button ?? row);
         return;
@@ -1992,6 +2089,7 @@ document.addEventListener('click', async (event) => {
     if (button.matches('[data-file-path-edit]')) setPathEditing($('[data-file-path-form]').hidden);
     if (button.matches('[data-file-refresh]')) browseDirectory(state.directory, { fresh: true });
     if (button.matches('[data-file-new]')) openNewFile();
+    if (button.matches('[data-file-new-dir]')) openNewDirectory();
     if (button.matches('[data-file-upload]')) {
         if (state.directoryLoaded && !state.directoryRequest) $('[data-file-upload-picker]').click();
         else toast('Browse to a directory before uploading files.');

@@ -178,7 +178,7 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
             const open = entry.type === 'directory' ? ib('chevron-right', `Open ${entry.name}`, { 'data-sync-directory': entry.name })
                 : !pane.nativeLocal && entry.type === 'file' ? ib('file-text', `Open ${entry.name}`, { 'data-sync-file': entry.name }) : null;
             const editable = !pane.nativeLocal && (supported(entry) || entry.type === 'symlink');
-            const size = !pane.nativeLocal && sizeFor(join(pane.directory.path, entry.name, '/'));
+            const size = !pane.nativeLocal && (sizeFor(join(pane.directory.path, entry.name, '/')) ?? entry.size);
             if (open) open.disabled = pane.token !== null;
             const entryMenu = editable ? entryActions(entry) : null;
             if (entryMenu) entryMenu.disabled = pane.token !== null;

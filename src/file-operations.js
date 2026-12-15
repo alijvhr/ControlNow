@@ -15,36 +15,42 @@ export function filePath(value) {
 }
 
 const types = { D: 'directory', d: 'directory', f: 'file', l: 'symlink' };
-const list = async (profile, path, command, files) => {
-    // D marks directories we can seed, even when they have no children. Prune
-    // inaccessible directories and never descend through child symlinks.
-    const script = `cd -P -- ${quote(path)} && LC_ALL=C find . -mindepth 1 -maxdepth 2 \\( -type d -readable -executable -printf 'D%P\\0' \\) -o \\( -printf '%y%P\\0' -type d -prune \\)`;
-    let output;
-    try {
-        ({ output } = await command(profile, script));
-    } catch {
-        return files(profile, { action: 'files.list', path });
-    }
+// ls -h style: 1024 steps, rounded up, one decimal below 10 (e.g. 4.0K, 12K).
+export const humanSize = (bytes) => {
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < 4) { value /= 1024; unit++; }
+    if (!unit) return String(bytes);
+    return `${value < 10 ? (Math.ceil(value * 10) / 10).toFixed(1) : Math.ceil(value)}${'KMGT'[unit - 1]}`;
+};
+const list = async (profile, path, command) => {
+    // Records are "<type><bytes>\t<name>\0" so any name (spaces, quotes, tabs) is
+    // unambiguous; sizes match ls -l. D marks directories we can seed, even when
+    // empty. Prune inaccessible directories and never descend through symlinks.
+    const script = `cd -P -- ${quote(path)} && LC_ALL=C find . -mindepth 1 -maxdepth 2 \\( -type d -readable -executable -printf 'D%s\\t%P\\0' \\) -o \\( -printf '%y%s\\t%P\\0' -type d -prune \\)`;
+    const { output } = await command(profile, script);
     const entries = [];
     const children = new Map();
     for (const record of output.split('\0')) {
         if (!record) continue;
-        const [name, subentry] = record.slice(1).split('/');
         // Invalid UTF-8 is represented by the command transport as U+FFFD.
         if (/[\uFFFD\r\n]/.test(record)) continue;
+        const tab = record.indexOf('\t');
+        const size = humanSize(Number(record.slice(1, tab)));
+        const [name, subentry] = record.slice(tab + 1).split('/');
         const type = types[record[0]] ?? 'other';
-        if (subentry !== undefined) children.get(name)?.push({ name: subentry, type });
+        if (subentry !== undefined) children.get(name)?.push({ name: subentry, type, size });
         else {
-            entries.push({ name, type });
+            entries.push({ name, type, size });
             if (record[0] === 'D') children.set(name, []);
         }
     }
     return { path, entries, children: Array.from(children, ([name, entries]) => ({ path: child(path, name), entries })) };
 };
 
-export async function fileOperation(profile, body, command, files) {
+export async function fileOperation(profile, body, command) {
     const path = filePath(body.path);
-    if (body.action === 'files.tree') return list(profile, path, command, files);
+    if (body.action === 'files.tree') return list(profile, path, command);
     if (body.action === 'files.size') {
         const target = quote(path);
         // Keep the directory total on its own filesystem. Measure mount points
@@ -73,6 +79,13 @@ find "$path" -mindepth 1 -maxdepth 1 -printf '%D\\t%p\\0' |
             sizes.set(entry, { path: entry, size: record.slice(0, tab) });
         }
         return { sizes: [...sizes.values()] };
+    }
+    if (body.action === 'files.mkdir') {
+        const name = body.name;
+        if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[/\0\r\n]/.test(name) || name.length > 255)
+            throw fail('Enter a directory name without slashes or line breaks.');
+        // Plain mkdir fails when the name exists, which is the error we want.
+        return command(profile, `mkdir -- ${quote(child(path, name))}`);
     }
     if (path === '/') throw fail('Select a file or directory below the root.');
     const source = quote(path);

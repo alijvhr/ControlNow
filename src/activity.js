@@ -12,6 +12,7 @@ const labels = {
     'files.list': 'Browse files',
     'files.tree': 'Browse files',
     'files.size': 'Calculate directory sizes',
+    'files.mkdir': 'Create directory',
     'files.copy': 'Copy file or directory',
     'files.move': 'Move file or directory',
     'files.rename': 'Rename file or directory',
