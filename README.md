@@ -29,7 +29,13 @@ Open **Shell** from a running Docker container to give it a separate tab. Contai
 
 Each tab handles xterm colors, keyboard arrows, and the on-screen arrow buttons. Use the font size controls on the terminal toolbar to adjust text on the current device. Use **Snippets** to save, edit, delete, or insert a single-line command. Snippets are stored on the current device. Insertion leaves the command at the prompt for review before pressing Enter.
 
-Use the keyboard's **Ctrl+C** to copy selected terminal text and **Ctrl+V** to paste. Clipboard managers can paste into the focused terminal. To interrupt a running command, toggle the terminal's on-screen **Ctrl** button and press **C**.
+Drag with a mouse, or touch and hold then drag, to select text in the terminal and Docker logs. Use **Copy** to copy the selection. In Docker logs, **Copy** copies the displayed log when there is no selection. In the terminal, **Ctrl+C** copies selected text and **Ctrl+V** pastes. To interrupt a running command, toggle the terminal's on-screen **Ctrl** button and press **C**.
+
+Use **Paste** in the terminal toolbar to insert text from the system clipboard. When the browser blocks direct clipboard access, paste into the dialog using the keyboard or touch menu, then choose **Paste**.
+
+## Virtual machines
+
+In **Machines**, open a VM's **Details** to see its CPU and memory, attached disks, network interfaces, and IP addresses available from libvirt. IP discovery uses DHCP leases, the guest agent, and the host's ARP table. Available addresses depend on how the VM is configured and whether it is running.
 
 ## File transfers
 

@@ -13,7 +13,7 @@ required-features = ["app"]
 
 [features]
 default = ["app"]
-app = ["dep:tauri", "dep:base64", "dep:serde_json", "dep:tauri-plugin-opener", "dep:tauri-plugin-process", "dep:tauri-plugin-updater", "dep:tauri-plugin-biometric"]
+app = ["dep:tauri", "dep:base64", "dep:serde_json", "dep:tauri-plugin-opener", "dep:tauri-plugin-process", "dep:tauri-plugin-updater", "dep:tauri-plugin-biometric", "dep:tauri-plugin-clipboard-manager"]
 
 [build-dependencies]
 tauri-build = { version = "2" }
@@ -21,6 +21,7 @@ tauri-build = { version = "2" }
 [dependencies]
 tauri = { version = "2", optional = true, features = [] }
 tauri-plugin-opener = { version = "2.7.3", optional = true }
+tauri-plugin-clipboard-manager = { version = "2", optional = true }
 base64 = { version = "0.22", optional = true }
 russh = { version = "0.66.1", default-features = false, features = [
     "ring", "cipher-aes-ctr", "cipher-aes-gcm", "flate2", "hash-sha1",

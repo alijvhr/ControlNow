@@ -641,6 +641,21 @@
                 <button class="btn pri" type="button" data-app-unlock><i data-icon="fingerprint"></i><span>Unlock</span></button>
             </section>
         </dialog>
+        <dialog class="dlg sm" data-terminal-paste aria-labelledby="terminal-paste-title">
+            <form method="dialog">
+                <div class="dlg-h"><b id="terminal-paste-title">Paste into terminal</b></div>
+                <div class="dlg-b">
+                    <label class="fld">
+                        <span>Use your keyboard or touch menu to paste here.</span>
+                        <textarea class="in" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus></textarea>
+                    </label>
+                </div>
+                <div class="dlg-f">
+                    <button type="submit" class="btn" value="cancel">Cancel</button>
+                    <button type="submit" class="btn pri" value="paste">Paste</button>
+                </div>
+            </form>
+        </dialog>
         <div class="toast" data-toast role="status" hidden></div>
         <script type="module" src="/src/main.js"></script>
     </body>

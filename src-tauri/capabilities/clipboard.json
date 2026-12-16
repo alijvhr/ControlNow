@@ -1,0 +1,6 @@
+{
+    "identifier": "clipboard",
+    "description": "Copy and paste plain text from console toolbars.",
+    "windows": ["main"],
+    "permissions": ["clipboard-manager:allow-read-text", "clipboard-manager:allow-write-text"]
+}

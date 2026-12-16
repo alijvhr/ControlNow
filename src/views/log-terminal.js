@@ -2,6 +2,8 @@
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { terminalTheme } from '../terminal-theme.js';
+import { bindTouchSelection } from '../terminal-selection.js';
+import { writeClipboardText } from '../clipboard.js';
 
 const escapeSequence = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])/g;
 const rendition = /\x1b\[[0-9:;]*m/g;
@@ -34,10 +36,11 @@ export const mountLogTerminal = (element) => {
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
+    const unbindSelection = bindTouchSelection(terminal, element);
     const selected = () => terminal.getSelection();
     terminal.attachCustomKeyEventHandler((event) => {
         if (event.type === 'keydown' && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && selected()) {
-            navigator.clipboard?.writeText(selected()).catch(() => {});
+            writeClipboardText(selected()).catch(() => {});
             return false;
         }
         return true;
@@ -52,20 +55,33 @@ export const mountLogTerminal = (element) => {
     const updateTheme = () => { terminal.options.theme = terminalTheme(); };
     document.addEventListener('themechange', updateTheme);
     let output;
+    let pending;
+    const render = (next) => {
+        if (output === next) return;
+        output = next;
+        const { baseY, viewportY } = terminal.buffer.active;
+        const distance = baseY - viewportY;
+        terminal.write(`\x1bc${next}`, () => {
+            if (output === next) terminal.scrollToLine(Math.max(0, terminal.buffer.active.baseY - distance));
+        });
+    };
+    terminal.onSelectionChange(() => {
+        if (!terminal.hasSelection() && pending != null) {
+            const next = pending;
+            pending = null;
+            render(next);
+        }
+    });
     return {
         update(text, query = '') {
             const next = filterLines(text, query.trim().toLowerCase()) || 'No log lines';
-            if (output === next) return;
-            output = next;
-            const { baseY, viewportY } = terminal.buffer.active;
-            const distance = baseY - viewportY;
-            terminal.write(`\x1bc${next}`, () => {
-                if (output === next) terminal.scrollToLine(Math.max(0, terminal.buffer.active.baseY - distance));
-            });
+            if (terminal.hasSelection()) pending = next;
+            else render(next);
         },
         // Copy button: the selection, else the whole filtered log without colour codes.
         text: () => selected() || (output ?? '').replace(escapeSequence, ''),
         dispose() {
+            unbindSelection();
             observer.disconnect();
             document.removeEventListener('themechange', updateTheme);
             terminal.dispose();

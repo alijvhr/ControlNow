@@ -3,6 +3,7 @@ import './views.css';
 import { icon } from '../icons.js';
 import { area, bar, btn, dot, el, empty, ib, lbl, makeTable, pill, poller, tr } from './kit.js';
 import { mountLogTerminal } from './log-terminal.js';
+import { writeClipboardText } from '../clipboard.js';
 import {
     POLL_MS, containerCounts, containerTone, dedupePorts, filterContainers, fmtAge, fmtBytes, fmtPercent, fmtRate, fmtSize,
     isValidImageRef, looksSecret, mean, peak, portLabel, projectChips, pushSample, rate, stateLabel,
@@ -44,7 +45,6 @@ const fresh = () => ({
 
 const count = (v) => (Array.isArray(v) ? v.length : Number(v) || 0);
 const message = (error) => error?.message ?? String(error);
-const copyText = (text) => navigator.clipboard?.writeText(text).catch(() => {});
 
 const kv = (rows) =>
     el('dl', { class: 'kv' }, ...rows.flatMap(([iconName, label, value]) => [
@@ -485,8 +485,7 @@ export const mountDockerView = (root, ctx) => {
     };
     const shell = (c) => ctx.openContainerTerminal(c.id, c.name);
     const copy = (text) => {
-        copyText(text);
-        ctx.ui.toast('Copied');
+        writeClipboardText(text).then(() => ctx.ui.toast('Copied'), () => ctx.ui.toast('Clipboard access was denied.'));
     };
     const openLogs = (c) => {
         fullLogs?.close();

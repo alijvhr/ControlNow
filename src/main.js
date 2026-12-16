@@ -30,7 +30,9 @@ import { mountBiometricLock } from './biometric.js';
 import { mountPanel, panelMode } from './panel.js';
 import { showFilePreview } from './file-preview.js';
 import { openTerminalSnippets } from './terminal-snippets.js';
+import { readClipboardText, writeClipboardText } from './clipboard.js';
 import { terminalTheme } from './terminal-theme.js';
+import { bindTouchSelection } from './terminal-selection.js';
 import * as ui from './ui.js';
 import { hydrateIcons, icon } from './icons.js';
 import { btn, dot, el, empty, ib, makeTable, pill, tr } from './views/kit.js';
@@ -566,6 +568,7 @@ const disposeShell = (socket) => {
     clearInterval(socket.inventoryTimer);
     if (state.parkedShells.get(socket.profile.id) === socket) state.parkedShells.delete(socket.profile.id);
     socket.close?.().catch(() => {});
+    socket.unbindSelection?.();
     terminals.delete(socket.terminal);
     socket.terminal.dispose();
     socket.element.remove();
@@ -573,6 +576,7 @@ const disposeShell = (socket) => {
 const clearHost = (message = '', retainShell = false) => {
     resetTerminalModifiers();
     $('[data-terminal-new]').open = false;
+    $('[data-terminal-paste]').close();
     const socket = state.socket;
     if (socket && retainShell && socket.ready && socket.expiresAt > Date.now()) {
         clearInterval(socket.inventoryTimer);
@@ -717,15 +721,27 @@ const terminalTool = async (tool) => {
     if (tool === 'copy') {
         const text = instance.getSelection();
         if (!text) return toast('Select text in the terminal first.');
-        await navigator.clipboard.writeText(text).then(() => toast('Copied.'), () => toast('Clipboard access was denied.'));
+        await writeClipboardText(text).then(() => toast('Copied.'), () => toast('Clipboard access was denied.'));
         return;
     }
     if (tool === 'paste') {
-        const text = await navigator.clipboard?.readText().catch(() => null);
-        if (text == null) return toast('Clipboard access was denied.');
-        if (activeTerminalSocket() !== socket) return;
-        resetTerminalModifiers();
-        instance.paste(text);
+        const dialog = $('[data-terminal-paste]');
+        let text = await readClipboardText().catch(() => null);
+        if (activeTerminalSocket() !== socket || state.view !== 'terminal' || dialog.open) return;
+        if (text == null) {
+            const input = $('textarea', dialog);
+            dialog.returnValue = '';
+            dialog.showModal();
+            text = await new Promise((resolve) => dialog.addEventListener('close', () => {
+                resolve(dialog.returnValue === 'paste' ? input.value : '');
+                input.value = '';
+            }, { once: true }));
+        }
+        if (activeTerminalSocket() !== socket || state.view !== 'terminal') return;
+        if (text) {
+            resetTerminalModifiers();
+            instance.paste(text);
+        }
     }
     if (tool === 'smaller' || tool === 'larger') {
         applyTerminalFont(terminalFont + (tool === 'larger' ? 1 : -1));
@@ -744,6 +760,7 @@ const fitTerminal = () => {
     if (socket.terminal.options.fontSize !== terminalFont) socket.terminal.options.fontSize = terminalFont;
     if (!socket.terminal.element) {
         socket.terminal.open(socket.element);
+        socket.unbindSelection = bindTouchSelection(socket.terminal, socket.element);
         clearMobileTerminalInput(socket.terminal);
     }
     socket.fit.fit();
@@ -1207,14 +1224,16 @@ const runResourceAction = async (view, operation, item) => {
         if (state.socket !== socket) return false;
         if (item && operation.action === 'compose.logs') {
             const box = el('div', { class: 'docker-log-terminal full', 'aria-label': 'Compose logs' });
+            const copy = btn('copy', 'Copy', {}, 'ghost');
             const sheet = ui.openSheet({
                 title: `Logs · ${item.name}`,
                 icon: 'scroll-text',
-                body: el('div', { class: 'v-view' }, box),
+                body: el('div', { class: 'v-view' }, el('div', { class: 'toolbar' }, copy), box),
                 kind: 'full',
             });
             const logs = mountLogTerminal(box);
             logs.update(data.output);
+            copy.addEventListener('click', () => writeClipboardText(logs.text()).then(() => toast('Copied.'), () => toast('Clipboard access was denied.')));
             sheet.element.addEventListener('close', () => logs.dispose(), { once: true });
         } else if (item && /\.status$/.test(operation.action)) {
             showOutput(item.name, data.output, { subtitle: operation.label });
@@ -2156,7 +2175,7 @@ document.addEventListener('click', async (event) => {
 });
 document.addEventListener('submit', async (event) => {
     const form = event.target;
-    if (form.closest('[data-host-trust]')) return;
+    if (form.closest('[data-host-trust], [data-terminal-paste]')) return;
     event.preventDefault();
     if (form.matches('[data-file-path-form]')) {
         await browseDirectory($('[data-file-path]').value);
