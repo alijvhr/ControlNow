@@ -422,7 +422,7 @@ pub async fn download_file(
     Ok(destination)
 }
 
-fn download_name(name: &str) -> String {
+pub(crate) fn download_name(name: &str) -> String {
     if !cfg!(windows) {
         return name.into();
     }
@@ -462,7 +462,10 @@ fn download_name(name: &str) -> String {
     name
 }
 
-async fn create_download(directory: &Path, name: &str) -> Result<(PathBuf, tokio::fs::File)> {
+pub(crate) async fn create_download(
+    directory: &Path,
+    name: &str,
+) -> Result<(PathBuf, tokio::fs::File)> {
     let path = Path::new(name);
     let stem = path
         .file_stem()
@@ -692,8 +695,11 @@ pub async fn terminal_channel(
         }
     }
     if let Some(id) = container_id {
-        if vm_name.is_some() || !(12..=64).contains(&id.len())
-            || !id.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        if vm_name.is_some()
+            || !(12..=64).contains(&id.len())
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         {
             return Err("Invalid container ID.".into());
         }
@@ -736,7 +742,10 @@ pub async fn terminal_channel(
             .map_err(error)?;
     } else if let Some(id) = tmux_id {
         channel
-            .exec(true, format!("exec tmux -u attach-session -t {}", quote(id)))
+            .exec(
+                true,
+                format!("exec tmux -u attach-session -t {}", quote(id)),
+            )
             .await
             .map_err(error)?;
     } else if profile.persistent && !independent {

@@ -201,6 +201,112 @@ pub async fn copy(
     .map_err(|_| "The rsync copy timed out.".to_string())?
 }
 
+/// Ok(false) when this device or the server lacks rsync, so the caller falls back to SFTP.
+pub async fn usable(profile: &Profile, absent: Option<&str>) -> Result<bool> {
+    if cfg!(mobile) {
+        return Ok(false);
+    }
+    let local = Command::new("rsync")
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await;
+    if !local.is_ok_and(|status| status.success()) {
+        return Ok(false);
+    }
+    let mut command = "command -v rsync >/dev/null 2>&1 || echo missing".to_string();
+    if let Some(path) = absent {
+        let path = ssh::quote(path);
+        command += &format!("; {{ [ -e {path} ] || [ -L {path} ]; }} && echo exists");
+    }
+    let session = ssh::connect(profile).await?;
+    let output = ssh::exec(&session, command + "; exit 0").await?;
+    if output.contains("missing") {
+        return Ok(false);
+    }
+    if output.contains("exists") {
+        return Err("Could not complete the upload. The target must not already exist.".into());
+    }
+    Ok(true)
+}
+
+/// Uploads through a private staging copy because rsync needs a local path.
+pub async fn upload(
+    profile: &Profile,
+    path: &str,
+    bytes: Vec<u8>,
+    progress: impl Fn(u64, u64),
+) -> Result<()> {
+    let (parent, name) = path.rsplit_once('/').ok_or("Select a file.")?;
+    let staging = std::env::temp_dir().join(format!("controlnow-{}", Uuid::new_v4().simple()));
+    tokio::fs::create_dir(&staging).await.map_err(ssh::error)?;
+    let file = staging.join(name);
+    let result = async {
+        tokio::fs::write(&file, bytes).await.map_err(ssh::error)?;
+        let source = file
+            .to_str()
+            .ok_or("The staging path is not UTF-8.")?
+            .into();
+        let request = CopyRequest {
+            direction: Direction::Send,
+            source,
+            destination: if parent.is_empty() { "/" } else { parent }.into(),
+            name: name.into(),
+        };
+        copy(profile, request, progress).await
+    }
+    .await;
+    tokio::fs::remove_dir_all(&staging).await.ok();
+    result
+}
+
+/// Receives into a hidden staging directory, then claims a free name like the SFTP download.
+pub async fn download(
+    profile: &Profile,
+    path: &str,
+    directory: &Path,
+    progress: impl Fn(u64, u64),
+) -> Result<PathBuf> {
+    let name = path.rsplit('/').next().ok_or("Select a file.")?;
+    let staging = directory.join(format!(".controlnow-{}", Uuid::new_v4().simple()));
+    tokio::fs::create_dir_all(&staging)
+        .await
+        .map_err(ssh::error)?;
+    let result = async {
+        let request = CopyRequest {
+            direction: Direction::Receive,
+            source: path.into(),
+            destination: staging
+                .to_str()
+                .ok_or("The Downloads path is not UTF-8.")?
+                .into(),
+            name: name.into(),
+        };
+        copy(profile, request, progress).await?;
+        let staged = staging.join(name);
+        if !tokio::fs::metadata(&staged)
+            .await
+            .map_err(ssh::error)?
+            .is_file()
+        {
+            return Err("Select a regular file.".into());
+        }
+        let (destination, file) =
+            ssh::create_download(directory, &ssh::download_name(name)).await?;
+        drop(file);
+        if let Err(error) = tokio::fs::rename(&staged, &destination).await {
+            tokio::fs::remove_file(&destination).await.ok();
+            return Err(ssh::error(error));
+        }
+        Ok(destination)
+    }
+    .await;
+    tokio::fs::remove_dir_all(&staging).await.ok();
+    result
+}
+
 async fn collect_rsync(child: &mut Child, progress: impl Fn(u64, u64)) -> Result<()> {
     let mut stdout = child
         .stdout

@@ -81,6 +81,12 @@ async fn ssh_file_upload(
         return Err("File exceeds 100 MiB.".into());
     }
     let bytes = STANDARD.decode(data).map_err(ssh::error)?;
+    if !ssh::safe_path(&path) || path == "/" {
+        return Err("Enter an absolute file path without dot segments.".into());
+    }
+    if rsync::usable(&profile, Some(&path)).await? {
+        return rsync::upload(&profile, &path, bytes, report_transfer(&progress)).await;
+    }
     ssh::upload_file(&profile, &path, bytes, report_transfer(&progress)).await
 }
 
@@ -103,8 +109,14 @@ async fn ssh_file_download(
             .map(|path| path.join("Downloads"))
         })
         .map_err(ssh::error)?;
-    let destination =
-        ssh::download_file(&profile, &path, &directory, report_transfer(&progress)).await?;
+    if !ssh::safe_path(&path) || path == "/" {
+        return Err("Enter an absolute file path without dot segments.".into());
+    }
+    let destination = if rsync::usable(&profile, None).await? {
+        rsync::download(&profile, &path, &directory, report_transfer(&progress)).await?
+    } else {
+        ssh::download_file(&profile, &path, &directory, report_transfer(&progress)).await?
+    };
     Ok(destination.to_string_lossy().into_owned())
 }
 
