@@ -19,12 +19,12 @@ export const bindTouchSelection = (terminal, element) => {
         terminal.select(first % terminal.cols, Math.floor(first / terminal.cols), last - first + 1);
     };
     const onStart = (event) => {
-        if (event.touches.length !== 1) return;
-        const touch = event.touches[0];
-        start = { x: touch.clientX, y: touch.clientY };
-        anchor = point(touch);
-        selecting = false;
         clearTimeout(timer);
+        selecting = false;
+        start = null;
+        if (event.pointerType !== 'touch' || !event.isPrimary) return;
+        start = event;
+        anchor = point(event);
         if (anchor == null) return;
         timer = setTimeout(() => {
             selecting = true;
@@ -32,36 +32,41 @@ export const bindTouchSelection = (terminal, element) => {
         }, 500);
     };
     const onMove = (event) => {
-        if (!start || event.touches.length !== 1) return;
-        const touch = event.touches[0];
+        if (event.pointerId !== start?.pointerId) return;
         if (selecting) {
-            const end = point(touch);
+            const end = point(event);
             if (end != null) select(end);
-            event.preventDefault();
-        } else if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) {
+        } else if (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 10) {
             clearTimeout(timer);
         }
     };
     const onEnd = (event) => {
+        if (event.pointerId !== start?.pointerId) return;
         clearTimeout(timer);
-        if (selecting) event.preventDefault();
         start = null;
-        selecting = false;
+        if (event.type === 'pointercancel') selecting = false;
     };
-    const onContextMenu = (event) => {
-        if (selecting) event.preventDefault();
+    const stopTouchDefault = (event) => {
+        if (!selecting) return;
+        event.preventDefault();
+        event.stopPropagation();
     };
-    element.addEventListener('touchstart', onStart, { passive: true });
-    element.addEventListener('touchmove', onMove, { passive: false });
-    element.addEventListener('touchend', onEnd, { passive: false });
-    element.addEventListener('touchcancel', onEnd);
-    element.addEventListener('contextmenu', onContextMenu);
+    // xterm handles touch scrolling. Suppress that handler only during a selection gesture.
+    element.addEventListener('pointerdown', onStart);
+    element.addEventListener('pointermove', onMove);
+    element.addEventListener('pointerup', onEnd);
+    element.addEventListener('pointercancel', onEnd);
+    element.addEventListener('touchmove', stopTouchDefault, { capture: true, passive: false });
+    element.addEventListener('touchend', stopTouchDefault, { capture: true, passive: false });
+    element.addEventListener('contextmenu', stopTouchDefault, true);
     return () => {
         clearTimeout(timer);
-        element.removeEventListener('touchstart', onStart);
-        element.removeEventListener('touchmove', onMove);
-        element.removeEventListener('touchend', onEnd);
-        element.removeEventListener('touchcancel', onEnd);
-        element.removeEventListener('contextmenu', onContextMenu);
+        element.removeEventListener('pointerdown', onStart);
+        element.removeEventListener('pointermove', onMove);
+        element.removeEventListener('pointerup', onEnd);
+        element.removeEventListener('pointercancel', onEnd);
+        element.removeEventListener('touchmove', stopTouchDefault, true);
+        element.removeEventListener('touchend', stopTouchDefault, true);
+        element.removeEventListener('contextmenu', stopTouchDefault, true);
     };
 };

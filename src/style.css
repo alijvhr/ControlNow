@@ -1693,6 +1693,9 @@ p.empty {
     -webkit-text-size-adjust: none;
     text-size-adjust: none;
 }
+.terminal-surface .xterm {
+    touch-action: pinch-zoom;
+}
 .term .xterm-viewport {
     scrollbar-color: var(--term-scroll-thumb) var(--term);
 }

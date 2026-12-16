@@ -12,31 +12,37 @@ const setup = () => {
     const selections = [];
     const terminal = { cols: 10, rows: 2, buffer: { active: { viewportY: 5 } }, select: (...args) => selections.push(args) };
     const unbind = bindTouchSelection(terminal, element);
-    const touch = (x, y) => ({ clientX: x, clientY: y });
-    const send = (name, touches) => {
+    const send = (name, x, y) => {
         let prevented = false;
-        listeners.get(name)({ touches, preventDefault: () => { prevented = true; } });
+        listeners.get(name)({
+            type: name, pointerType: 'touch', pointerId: 1, isPrimary: true, clientX: x, clientY: y,
+            preventDefault: () => { prevented = true; },
+            stopPropagation() {},
+        });
         return prevented;
     };
-    return { selections, send, touch, unbind, listeners };
+    return { selections, send, unbind, listeners };
 };
 
 test('holding and dragging selects buffer cells in either direction', async () => {
-    const { selections, send, touch, unbind, listeners } = setup();
-    send('touchstart', [touch(45, 15)]);
+    const { selections, send, unbind, listeners } = setup();
+    send('pointerdown', 45, 15);
     await new Promise((resolve) => setTimeout(resolve, 550));
     assert.deepEqual(selections.at(-1), [4, 6, 1]);
-    assert.equal(send('touchmove', [touch(15, 5)]), true);
+    send('pointermove', 15, 5);
+    assert.equal(send('touchmove'), true);
     assert.deepEqual(selections.at(-1), [1, 5, 14]);
-    assert.equal(send('touchend', []), true);
+    send('pointerup');
+    assert.equal(send('touchend'), true);
     unbind();
     assert.equal(listeners.size, 0);
 });
 
 test('scrolling before the hold leaves selection untouched', async () => {
-    const { selections, send, touch, unbind } = setup();
-    send('touchstart', [touch(5, 5)]);
-    assert.equal(send('touchmove', [touch(30, 5)]), false);
+    const { selections, send, unbind } = setup();
+    send('pointerdown', 5, 5);
+    send('pointermove', 30, 5);
+    assert.equal(send('touchmove'), false);
     await new Promise((resolve) => setTimeout(resolve, 550));
     assert.deepEqual(selections, []);
     unbind();

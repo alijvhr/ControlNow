@@ -143,6 +143,7 @@
 .v-view .docker-log-terminal { background: var(--term); border-radius: 10px; min-inline-size: 0; padding: 10px 12px; overflow: hidden; -webkit-text-size-adjust: none; text-size-adjust: none; }
 .v-view .docker-log-terminal.tail { block-size: 280px; }
 .v-view .docker-log-terminal.full { block-size: min(65dvh, 560px); }
+.v-view .docker-log-terminal .xterm { touch-action: pinch-zoom; }
 .v-view .docker-log-terminal .xterm-viewport { scrollbar-color: var(--term-scroll-thumb) var(--term); }
 .v-view.logs-sheet { display: flex; flex-direction: column; gap: 10px; }
 .v-view .follow { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
