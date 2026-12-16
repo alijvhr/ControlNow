@@ -1,0 +1,12 @@
+{
+    "identifier": "android",
+    "description": "Handle the Android back button and the optional biometric app lock.",
+    "windows": ["main"],
+    "platforms": ["android"],
+    "permissions": [
+        "core:app:allow-register-listener",
+        "core:app:allow-remove-listener",
+        "core:app:allow-exit",
+        "biometric:default"
+    ]
+}

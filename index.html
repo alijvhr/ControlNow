@@ -345,6 +345,14 @@
                                     </div>
                                 </div>
                             </section>
+                            <section class="card" data-biometric hidden>
+                                <div class="sec"><span class="lbl"><i data-icon="lock"></i>Security</span></div>
+                                <div class="prow">
+                                    <i data-icon="fingerprint"></i>
+                                    <div>Biometric lock<small data-biometric-status>Unlock with fingerprint, face or device PIN on launch and after 30 seconds away</small></div>
+                                    <button class="switch" type="button" role="switch" aria-checked="false" aria-label="Biometric lock" data-biometric-toggle></button>
+                                </div>
+                            </section>
                             <section class="card" data-client-only>
                                 <div class="sec"><span class="lbl"><i data-icon="key-round"></i>SSH keys</span>
                                     <button class="btn" type="button" data-add-ssh-key><i data-icon="plus"></i><span>Add key</span></button>
@@ -627,6 +635,12 @@
                 </div>
             </article>
         </template>
+        <dialog class="app-lock" data-app-lock aria-label="ControlNow is locked">
+            <section class="card stack">
+                <h1>ControlNow is locked</h1>
+                <button class="btn pri" type="button" data-app-unlock><i data-icon="fingerprint"></i><span>Unlock</span></button>
+            </section>
+        </dialog>
         <div class="toast" data-toast role="status" hidden></div>
         <script type="module" src="/src/main.js"></script>
     </body>

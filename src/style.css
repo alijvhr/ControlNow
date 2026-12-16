@@ -178,6 +178,20 @@ code {
 }
 
 /* ---------- shell ---------- */
+.app-lock {
+    inline-size: 100%;
+    block-size: 100%;
+    max-inline-size: none;
+    max-block-size: none;
+    margin: 0;
+    padding: 20px;
+    border: 0;
+    background: var(--bg);
+}
+.app-lock[open] {
+    display: grid;
+    place-items: center;
+}
 .panel-sign-in {
     display: grid;
     place-items: center;

@@ -13,7 +13,7 @@ required-features = ["app"]
 
 [features]
 default = ["app"]
-app = ["dep:tauri", "dep:base64", "dep:serde_json", "dep:tauri-plugin-opener", "dep:tauri-plugin-process", "dep:tauri-plugin-updater"]
+app = ["dep:tauri", "dep:base64", "dep:serde_json", "dep:tauri-plugin-opener", "dep:tauri-plugin-process", "dep:tauri-plugin-updater", "dep:tauri-plugin-biometric"]
 
 [build-dependencies]
 tauri-build = { version = "2" }
@@ -38,3 +38,6 @@ uuid = { version = "1", features = ["v4"] }
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 tauri-plugin-process = { version = "2", optional = true }
 tauri-plugin-updater = { version = "2", optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-biometric = { version = "2.5.0", optional = true }

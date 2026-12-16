@@ -25,6 +25,8 @@ import {
 } from './host.js';
 import { initializeUpdates } from './updates.js';
 import { trackActivity } from './activity.js';
+import { exit, onBackButtonPress } from '@tauri-apps/api/app';
+import { mountBiometricLock } from './biometric.js';
 import { mountPanel, panelMode } from './panel.js';
 import { showFilePreview } from './file-preview.js';
 import { openTerminalSnippets } from './terminal-snippets.js';
@@ -2283,6 +2285,29 @@ const ctx = {
     setFab,
     go: showView,
 };
+// Android back: close the top dialog, then climb folders, then pages; only Servers exits the app.
+const goBack = () => {
+    const dialog = [...document.querySelectorAll('dialog[open]')].at(-1);
+    if (dialog) {
+        const close = dialog.querySelector('[data-file-close], [data-sheet-close]');
+        if (close) close.click();
+        else if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+        return true;
+    }
+    if (state.view === 'files' && !$('[data-file-explorer]').hidden) {
+        $('[data-file-explorer] [data-sync-close]').click();
+        return true;
+    }
+    if (state.view === 'files' && state.directory !== '/') {
+        browseDirectory(fileParent(state.directory));
+        return true;
+    }
+    if (state.view === 'servers' || panelMode) return false;
+    showView(state.view !== 'host' && connected() ? 'host' : 'servers');
+    return true;
+};
+if (native) mountBiometricLock(toast);
+if (native) onBackButtonPress(() => { if (!goBack()) exit(0); }).catch(() => {});
 views.host = mountHostView($('[data-view-root="host"]'), ctx);
 views.dnconfig = mountDnconfig($('[data-view-root="dnconfig"]'), ctx);
 views.docker = mountDockerView($('[data-view-root="docker"]'), ctx);
