@@ -55,9 +55,11 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
     const manager = root.previousElementSibling;
     const cache = directoryCache(request);
     const sizes = new Map();
-    const usage = btn('hard-drive', 'Disk usage', { 'data-explorer-size': true });
-    const usageStatus = el('span', { class: 'file-explorer-size', role: 'status' });
-    manager.querySelector('[data-file-refresh]').after(usage, usageStatus);
+    const usage = ib('hard-drive', 'Disk usage', { 'data-explorer-size': true });
+    const usageStatus = el('p', { class: 'file-explorer-size', role: 'status' });
+    manager.querySelector('[data-file-refresh]').after(usage);
+    // Own line under the toolbar: inline text overflowed the bar on phones.
+    manager.querySelector('.fbar').after(usageStatus);
     const message = el('p', { class: 'status', role: 'status' });
     const close = btn('arrow-left', 'File manager', { 'data-sync-close': true });
     const sidebar = el('div', { class: 'file-explorer-panes' });
