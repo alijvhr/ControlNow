@@ -393,3 +393,10 @@ export const composeSummary = (directory, states) => {
         total: list.length,
     };
 };
+
+/* Builds `kill -TERM|-KILL <pid>`; pid must be a positive integer, signal TERM (default) or KILL. */
+export const killCommand = (pid, signal = 'TERM') => {
+    if (!Number.isSafeInteger(pid) || pid < 1) throw new Error('Invalid pid');
+    if (signal !== 'TERM' && signal !== 'KILL') throw new Error('Invalid signal');
+    return `kill -${signal} ${pid}`;
+};

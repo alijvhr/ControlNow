@@ -19,6 +19,7 @@ import {
     parseMetrics,
     parseNetworks,
     parseProcesses,
+    killCommand,
     parseServices,
     parseStats,
     parseVolumes,
@@ -501,9 +502,13 @@ async function dispatch(profile, body, { command, files }) {
             ).output,
         );
     if (action === 'host.kill') {
-        const pid = Number(body.pid);
-        if (!Number.isSafeInteger(pid) || pid < 1) throw fail('Invalid pid');
-        return command(profile, `kill -TERM ${pid}`);
+        let line;
+        try {
+            line = killCommand(Number(body.pid), body.signal);
+        } catch (error) {
+            throw fail(error.message);
+        }
+        return command(profile, line);
     }
     if (action === 'service.restart' || action === 'service.start') {
         if (

@@ -38,6 +38,7 @@ import { mountLogTerminal } from './views/log-terminal.js';
 import { dnconfigSetup } from './dnconfig-operations.js';
 import { mountFileExplorer } from './views/file-explorer.js';
 import { mountJournalView, mountSystemdView } from './views/systemd.js';
+import { mountProcessesView } from './views/processes.js';
 import { mountNginxLogs } from './views/nginx-logs.js';
 import { mountDnconfig } from './views/dnconfig.js';
 import { mountSshKeys, resolveSshKey } from './ssh-keys.js';
@@ -86,6 +87,7 @@ const names = {
     vms: 'Machines',
     nginx: 'Nginx',
     dnconfig: 'dnconfig',
+    processes: 'Task manager',
     systemd: 'Systemd',
     journal: 'Journal',
     firewall: 'Firewall',
@@ -94,7 +96,7 @@ const names = {
 const pageIcons = {
     host: 'gauge', servers: 'server', docker: 'container', compose: 'layers', terminal: 'square-terminal',
     files: 'folder', vms: 'monitor', nginx: 'globe', firewall: 'shield', prefs: 'settings',
-    systemd: 'list-checks', journal: 'scroll-text', dnconfig: 'settings-2',
+    processes: 'cpu', systemd: 'list-checks', journal: 'scroll-text', dnconfig: 'settings-2',
 };
 const inventories = {
     compose: 'compose.list',
@@ -2276,6 +2278,7 @@ const ctx = {
 views.host = mountHostView($('[data-view-root="host"]'), ctx);
 views.dnconfig = mountDnconfig($('[data-view-root="dnconfig"]'), ctx);
 views.docker = mountDockerView($('[data-view-root="docker"]'), ctx);
+views.processes = mountProcessesView($('[data-view-root="processes"]'), ctx);
 views.systemd = mountSystemdView($('[data-view-root="systemd"]'), ctx);
 views.journal = mountJournalView($('[data-view-root="journal"]'), ctx);
 if (panelMode) {

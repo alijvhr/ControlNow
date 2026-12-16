@@ -11,6 +11,7 @@ import {
     parseMetrics,
     parseNetworks,
     parsePorts,
+    killCommand,
     parseProcesses,
     parseServices,
     parseStats,
@@ -292,4 +293,11 @@ test('composeSummary normalises the project name and counts states', () => {
     assert.deepEqual(composeSummary('My App.v2', 'running,running,exited,'), { project: 'myappv2', running: 2, total: 3 });
     assert.deepEqual(composeSummary('web', 'unknown'), { project: 'web', running: 0, total: 0 });
     assert.deepEqual(composeSummary('web', ''), { project: 'web', running: 0, total: 0 });
+});
+
+test('killCommand validates pid and signal', () => {
+    assert.equal(killCommand(42), 'kill -TERM 42');
+    assert.equal(killCommand(42, 'KILL'), 'kill -KILL 42');
+    for (const pid of [0, -1, 1.5, NaN, '5', '1; rm -rf /', null]) assert.throws(() => killCommand(pid), /Invalid pid/);
+    assert.throws(() => killCommand(1, 'HUP; ls'), /Invalid signal/);
 });

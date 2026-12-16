@@ -19,19 +19,16 @@ const fresh = () => ({
     series: Object.fromEntries(SERIES.map((k) => [k, []])),
     prev: null,
     m: null,
-    procs: [],
     services: [],
     filesystems: null,
     docker: null,
     win: { cpu: '2m', ram: '2m', swap: '2m', disk: '2m', spd: '2m', con: '2m' },
     ips: false,
-    sort: 'cpu',
     tick: 0,
 });
 
 const winSelect = (key) =>
     el('select', { class: 'sel', 'data-host-win': key, 'aria-label': 'Time window' }, ...Object.entries(WIN_LABELS).map(([value, text]) => el('option', { value, text })));
-const SORTS = { cpu: ['CPU', (p) => p.cpu], ram: ['RAM', (p) => p.rss], net: ['Network', (p) => (p.rx ?? 0) + (p.tx ?? 0)], io: ['Disk IO', (p) => (p.read ?? 0) + (p.write ?? 0)], pid: ['PID', (p) => p.pid] };
 const card = (cls, ...kids) => el('section', { class: `card ${cls}`.trim() }, ...kids);
 const slot = (cls = '') => el('div', { class: cls });
 const statCell = (label, value) => el('div', {}, el('span', { class: 'lbl', text: label }), el('b', { text: value }));
@@ -59,11 +56,9 @@ export const mountHostView = (root, ctx) => {
     const uptime = slot();
     const dockerBody = slot();
     const ipBody = slot();
-    const procBody = slot();
     const svcBody = slot('hsvc-list');
     const svcBadge = slot('hsvc-badge');
     const storageBody = slot();
-    const sortSelect = el('select', { class: 'sel', 'data-host-sort': '', 'aria-label': 'Sort processes by' }, ...Object.entries(SORTS).map(([value, [text]]) => el('option', { value, text: `Sort: ${text}` })));
     const ipToggle = ib('eye', 'Reveal addresses', { 'data-host-act': 'ips', 'aria-pressed': 'false' }, 'sm');
     const dockerCard = card('pad hcard-link', lbl('container', 'Docker'), dockerBody);
     dockerCard.setAttribute('role', 'button');
@@ -82,7 +77,6 @@ export const mountHostView = (root, ctx) => {
                 card('pad', lbl('clock', 'Uptime'), uptime),
                 dockerCard,
                 card('pad', el('div', { class: 'ch-h' }, el('span', { class: 'grow' }, lbl('globe', 'IP addresses')), ipToggle), ipBody)),
-            card('', el('div', { class: 'sec' }, el('span', { class: 'grow' }, lbl('cpu', 'Task manager')), sortSelect, ib('refresh-cw', 'Refresh', { 'data-host-act': 'refresh' }, 'sm')), procBody),
             card('', el('div', { class: 'sec' }, el('span', { class: 'grow' }, lbl('list-checks', 'Services')), svcBadge,
                 ib('settings-2', 'Manage systemd units', { 'data-host-act': 'systemd' }, 'sm')), svcBody)),
     );
@@ -163,12 +157,6 @@ export const mountHostView = (root, ctx) => {
         ipBody.replaceChildren(el('div', { class: 'ipl' }, ...(list.length
             ? list.map((a) => el('div', {}, el('small', { text: a.family === 'inet6' || a.family === 'IPv6' ? 'IPv6' : 'IPv4' }), el('span', { class: state.ips ? '' : 'blur', text: a.address }), el('small', { class: 'dim', text: a.interface }))) : [el('span', { class: 'dim', text: '—' })])));
     };
-    const procCols = [
-        { label: 'PID', w: '70px', sort: 'pid' }, { label: 'User', w: '86px' }, { label: 'Container', w: '120px' }, { label: 'CPU', w: '100px', sort: 'cpu' },
-        { label: 'RAM', w: '110px', sort: 'ram' }, { label: 'Disk IO r/w', w: '130px', sort: 'io' }, { label: 'Net rx/tx', w: '130px', sort: 'net' },
-        { label: 'Command', w: 'minmax(160px,1fr)', m: true }, { label: '', w: '40px' },
-    ];
-    const rate2 = (a, b) => (a == null ? '' : `${fmtRate(a)} / ${fmtRate(b)}`);
     const storageCols = [
         { label: 'Mount', w: 'minmax(0, 3fr)', m: true },
         { label: 'Usage', w: 'minmax(0, 2fr)', m: true },
@@ -195,32 +183,6 @@ export const mountHostView = (root, ctx) => {
         });
         storageBody.replaceChildren(table);
     };
-    const renderProcs = () => {
-        if (!state.procs.length) return procBody.replaceChildren(empty('cpu', 'No data yet'));
-        const { root: table, tl } = makeTable(procCols, 900);
-        [...tl.firstElementChild.children].forEach((th, i) => {
-            const key = procCols[i].sort;
-            if (!key) return;
-            Object.assign(th.dataset, { hostAct: 'sort', key });
-            th.style.cursor = 'pointer';
-            if (key === state.sort) th.append(' ↓');
-        });
-        const value = SORTS[state.sort][1];
-        [...state.procs].sort((a, b) => value(b) - value(a)).slice(0, 30).forEach((p) => {
-            tl.append(tr([
-                el('span', { class: 'mono', text: String(p.pid) }),
-                el('span', { class: 'mono dim', text: p.user }),
-                el('span', { class: 'mono dim', text: p.container, title: p.container }),
-                el('div', { class: 'mt' }, el('span', { text: `${Number(p.cpu).toFixed(1)}%` }), bar(Math.min(100, p.cpu))),
-                el('span', { class: 'mono', text: p.rss ? `${fmtBytes(p.rss)} · ${Number(p.memory).toFixed(1)}%` : `${Number(p.memory).toFixed(1)}%` }),
-                el('span', { class: 'mono', text: rate2(p.read, p.write) }),
-                el('span', { class: 'mono', text: rate2(p.rx, p.tx), title: p.rx == null ? 'Per-process network is not available: host-namespace processes share the host interfaces. Containers show their own namespace traffic.' : 'Traffic of the whole container network namespace' }),
-                el('div', { class: 't2 ink', text: p.command, title: p.command }),
-                ib('x', 'Kill process', { 'data-host-act': 'kill', 'data-pid': p.pid, 'data-cmd': p.command }, 'sm dng'),
-            ], procCols));
-        });
-        procBody.replaceChildren(table);
-    };
     const renderServices = () => {
         const list = [...state.services].sort((a, b) => (b.active === 'failed') - (a.active === 'failed') || a.name.localeCompare(b.name));
         const failed = list.filter((s) => s.active === 'failed').length;
@@ -243,7 +205,6 @@ export const mountHostView = (root, ctx) => {
         renderLive();
         renderStorage();
         renderDocker();
-        renderProcs();
         renderServices();
     };
 
@@ -277,14 +238,12 @@ export const mountHostView = (root, ctx) => {
     };
     const slow = async (e, background = true) => {
         const ask = (body) => ctx.operate(body, { background });
-        const [procs, services, list, images, filesystems] = await Promise.allSettled([ask({ action: 'host.processes' }), ask({ action: 'host.services' }), ask({ action: 'docker.list' }), ask({ action: 'docker.images' }), ask({ action: 'host.filesystems' })]);
+        const [services, list, images, filesystems] = await Promise.allSettled([ask({ action: 'host.services' }), ask({ action: 'docker.list' }), ask({ action: 'docker.images' }), ask({ action: 'host.filesystems' })]);
         if (e !== epoch) return;
-        if (procs.status === 'fulfilled') state.procs = procs.value?.items ?? [];
         if (services.status === 'fulfilled') state.services = services.value?.items ?? [];
         if (list.status === 'fulfilled') state.docker = { list: list.value?.items ?? [], images: images.status === 'fulfilled' ? (images.value?.items ?? []).length : state.docker?.images };
         state.filesystems = filesystems.status === 'fulfilled' ? filesystems.value : { error: 'Could not read filesystem usage' };
         renderStorage();
-        renderProcs();
         renderServices();
         renderDocker();
     };
@@ -323,16 +282,6 @@ export const mountHostView = (root, ctx) => {
             renderIps();
         },
         refresh: () => slow(epoch, false),
-        sort: (node) => {
-            state.sort = node.dataset.key;
-            sortSelect.value = state.sort;
-            renderProcs();
-        },
-        kill: async (node) => {
-            const { pid, cmd } = node.dataset;
-            const ok = await ctx.ui.confirmAction({ title: `Kill process ${pid}?`, message: cmd, confirmLabel: 'Kill', danger: true });
-            if (ok) await attempt(epoch, `Sent kill to ${pid}`, { action: 'host.kill', pid: Number(pid) });
-        },
         service: async (node) => {
             const { name, verb } = node.dataset;
             if (verb === 'restart' && !(await ctx.ui.confirmAction({ title: `Restart ${name}?`, message: 'The service will be restarted.', confirmLabel: 'Restart' }))) return;
@@ -350,10 +299,6 @@ export const mountHostView = (root, ctx) => {
         }
     });
     root.addEventListener('change', (event) => {
-        if (event.target === sortSelect) {
-            state.sort = sortSelect.value;
-            return renderProcs();
-        }
         const key = event.target.dataset?.hostWin;
         if (!key) return;
         state.win[key] = event.target.value;
