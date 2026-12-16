@@ -38,6 +38,7 @@ import { mountLogTerminal } from './views/log-terminal.js';
 import { dnconfigSetup } from './dnconfig-operations.js';
 import { mountFileExplorer } from './views/file-explorer.js';
 import { mountJournalView, mountSystemdView } from './views/systemd.js';
+import { mountCronView } from './views/cron.js';
 import { mountProcessesView } from './views/processes.js';
 import { mountNginxLogs } from './views/nginx-logs.js';
 import { mountDnconfig } from './views/dnconfig.js';
@@ -89,6 +90,7 @@ const names = {
     dnconfig: 'dnconfig',
     processes: 'Task manager',
     systemd: 'Systemd',
+    cron: 'Cron jobs',
     journal: 'Journal',
     firewall: 'Firewall',
     prefs: 'Settings',
@@ -96,7 +98,7 @@ const names = {
 const pageIcons = {
     host: 'gauge', servers: 'server', docker: 'container', compose: 'layers', terminal: 'square-terminal',
     files: 'folder', vms: 'monitor', nginx: 'globe', firewall: 'shield', prefs: 'settings',
-    processes: 'cpu', systemd: 'list-checks', journal: 'scroll-text', dnconfig: 'settings-2',
+    processes: 'cpu', systemd: 'list-checks', cron: 'clock', journal: 'scroll-text', dnconfig: 'settings-2',
 };
 const inventories = {
     compose: 'compose.list',
@@ -424,6 +426,10 @@ const pageSetups = {
         btn('rotate-cw', 'Reload', { 'data-page-act': 'nginx-reload' }),
         btn('lock', 'Set up SSL', { 'data-page-act': 'nginx-ssl' }, 'pri'),
     ]),
+    cron: () => {
+        setPageActions([refreshAction(), btn('plus', 'Add job', { 'data-page-act': 'cron-add' }, 'pri')]);
+        setFab({ icon: 'plus', label: 'Add job', onClick: () => views.cron.openAdd() });
+    },
     firewall: () => {
         setPageActions([refreshAction(), btn('plus', 'Add rule', { 'data-page-act': 'firewall-add' }, 'pri')]);
         setFab({ icon: 'plus', label: 'Add rule', onClick: () => openRuleSheet() });
@@ -1798,6 +1804,7 @@ const removeProfile = async (profile) => {
 const refreshView = () => {
     if (inventories[state.view]) loadInventory(state.view);
     else if (state.view === 'nginx') loadNginx();
+    else if (state.view === 'cron') views.cron.show();
 };
 const pageActs = {
     refresh: refreshView,
@@ -1805,6 +1812,7 @@ const pageActs = {
     'nginx-reload': () => nginxRun('nginx.reload', 'Reload Nginx'),
     'nginx-ssl': openSslSheet,
     'firewall-add': openRuleSheet,
+    'cron-add': () => views.cron.openAdd(),
 };
 const openServerSwitcher = () => {
     ui.openMenu({
@@ -2280,6 +2288,7 @@ views.dnconfig = mountDnconfig($('[data-view-root="dnconfig"]'), ctx);
 views.docker = mountDockerView($('[data-view-root="docker"]'), ctx);
 views.processes = mountProcessesView($('[data-view-root="processes"]'), ctx);
 views.systemd = mountSystemdView($('[data-view-root="systemd"]'), ctx);
+views.cron = mountCronView($('[data-view-root="cron"]'), ctx);
 views.journal = mountJournalView($('[data-view-root="journal"]'), ctx);
 if (panelMode) {
     $('[data-app]').hidden = true;

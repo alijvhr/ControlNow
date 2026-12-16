@@ -2,6 +2,7 @@
 import { UFW_RULE_EDITOR } from './firewall.js';
 import { buildUfwRule } from './firewall-rule.js';
 import { systemdOperation } from './systemd-operations.js';
+import { cronOperation } from './cron-operations.js';
 import { nginxLogFiles } from './nginx-log-files.js';
 import { fileOperation } from './file-operations.js';
 import { dnconfigOperation } from './dnconfig-operations.js';
@@ -18,8 +19,8 @@ import {
     parseListening,
     parseMetrics,
     parseNetworks,
-    parseProcesses,
     killCommand,
+    parseProcesses,
     parseServices,
     parseStats,
     parseVolumes,
@@ -143,6 +144,8 @@ async function dispatch(profile, body, { command, files }) {
     }
     if (action.startsWith('dnconfig.'))
         return dnconfigOperation(profile, body, command);
+    if (action.startsWith('cron.'))
+        return cronOperation(profile, body, command);
     if (action.startsWith('systemd.') || action === 'journal.query')
         return systemdOperation(profile, body, command);
     if (['files.tree', 'files.size', 'files.mkdir', 'files.copy', 'files.move', 'files.rename', 'files.delete'].includes(action))

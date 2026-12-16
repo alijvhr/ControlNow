@@ -1,0 +1,4 @@
+.v-cron .cron-schedule { display: flex; flex-direction: column; min-inline-size: 0; }
+.v-cron .cron-command { overflow-wrap: anywhere; font-size: 12px; }
+.v-cron .cron-actions { display: flex; gap: 4px; }
+.v-cron .cron-system { margin-block-start: 8px; }
