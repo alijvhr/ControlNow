@@ -1260,16 +1260,16 @@ const showVmDetails = (name) => {
     if (!connected()) return;
     state.vmDetail = name;
     const socket = state.socket;
-    const output = el('pre', { class: 'lines', text: 'Loading statistics…' });
+    const output = el('pre', { class: 'lines', text: 'Loading VM details…' });
     const load = async () => {
-        output.textContent = 'Loading statistics…';
+        output.textContent = 'Loading VM details…';
         try {
             const result = await operate(selectedProfile(), { action: 'vm.details', name });
             if (state.socket === socket && state.vmDetail === name)
-                output.textContent = result.output || 'No statistics available.';
+                output.textContent = result.output || 'No VM details available.';
         } catch (error) {
             if (state.socket === socket && state.vmDetail === name)
-                output.textContent = `Could not load statistics: ${error.message ?? String(error)}`;
+                output.textContent = `Could not load VM details: ${error.message ?? String(error)}`;
         }
     };
     const keepOpen = (task) => async () => {
@@ -1278,7 +1278,7 @@ const showVmDetails = (name) => {
     };
     const sheet = ui.openSheet({
         title: name,
-        subtitle: 'Virtual machine statistics',
+        subtitle: 'Hardware, network and statistics',
         icon: 'monitor',
         kind: 'full',
         body: output,

@@ -331,7 +331,16 @@ async function dispatch(profile, body, { command, files }) {
     }
     if (action === 'vm.details') {
         const domain = quote(name(body.name));
-        return command(profile, `export LC_ALL=C; virsh dominfo -- ${domain} && printf '\nUsage statistics:\n' && virsh domstats --domain ${domain} --cpu-total --balloon --vcpu --block --interface`, 30000);
+        return command(profile, [
+            'export LC_ALL=C',
+            `virsh dominfo -- ${domain} || exit`,
+            `printf '\\nDisks:\\n'; virsh domblklist --domain ${domain} --details 2>/dev/null || echo 'Disk configuration unavailable.'`,
+            `printf '\\nDisk capacities:\\n'; virsh domblkinfo --domain ${domain} --all --human 2>/dev/null || echo 'Disk capacities unavailable.'`,
+            `printf '\\nNetwork interfaces:\\n'; virsh domiflist --domain ${domain} 2>/dev/null || echo 'Network configuration unavailable.'`,
+            ...['lease', 'agent', 'arp'].map((source) =>
+                `printf '\\nIP addresses (${source}):\\n'; virsh domifaddr --domain ${domain} --source ${source} --full 2>/dev/null || echo 'Address source unavailable.'`),
+            `printf '\\nUsage statistics:\\n'; virsh domstats --domain ${domain} --cpu-total --balloon --vcpu --block --interface 2>/dev/null || echo 'Statistics unavailable.'`,
+        ].join('; '), 30000);
     }
     if (/^vm\.(start|stop|restart|reset|destroy)$/.test(action)) {
         const verb = { start: 'start', stop: 'shutdown', restart: 'reboot', reset: 'reset', destroy: 'destroy' }[
