@@ -14,10 +14,12 @@ const MASK = '••••••••';
 const VERBS = { start: 'Started', stop: 'Stopped', restart: 'Restarted', pause: 'Paused', unpause: 'Unpaused' };
 const BUILTIN_NETWORKS = new Set(['bridge', 'host', 'none']);
 const cpuLimitText = (limit) => limit ? `${Number(limit.toFixed(3))} CPU${limit === 1 ? '' : 's'}` : '';
+// Usage and limit on separate lines so narrow phone stat cells never overflow.
 const cpuReading = (stats) => [
     fmtPercent(stats?.cpu, 2),
-    ...(stats?.cpuLimit ? [el('span', { class: 'dim', text: ` · ${cpuLimitText(stats.cpuLimit)}` })] : []),
+    ...(stats?.cpuLimit ? [el('br'), el('span', { class: 'dim', text: cpuLimitText(stats.cpuLimit) })] : []),
 ];
+const memoryReading = (stats) => stats ? [fmtPercent(stats.memoryPercent, 1), el('br'), el('span', { class: 'dim', text: fmtBytes(stats.memoryUsed) })] : ['—'];
 const CT_COLS = [
     { w: '10px' }, { label: 'Name', w: 'minmax(170px,1.6fr)', icon: 'box' }, { label: 'CPU', w: '120px', icon: 'cpu' }, { label: 'Memory', w: '112px', icon: 'memory-stick' },
     { label: 'PIDs', w: '44px', icon: 'list' }, { label: 'Net I/O', w: '100px', icon: 'cloud' }, { label: 'Ports', w: 'minmax(100px,1fr)', icon: 'plug' }, { w: '112px' },
@@ -173,7 +175,7 @@ export const mountDockerView = (root, ctx) => {
         return el('article', { class: 'dcard', 'data-docker-act': 'select', 'data-id': c.id },
             el('div', { class: 'dc-h' }, el('div', { class: 'dc-t' }, el('b', { text: c.name }), project), pill(tone, stateLabel(c)), ib('ellipsis-vertical', 'More', { 'data-docker-act': 'menu', 'data-id': c.id })),
             kv([['fingerprint', '', c.shortId ?? c.id.slice(0, 12)], ['package', '', c.image], ['terminal', '', c.command], ['clock', '', c.statusText], ['plug', '', dedupePorts(c.ports).map(portLabel).join(', ') || '—']]),
-            el('div', { class: 'stats4' }, statCell('gauge', 'CPU', ...cpuReading(s)), statCell('memory-stick', 'Memory', s ? fmtPercent(s.memoryPercent, 1) : '—'), statCell('cloud', 'Network', ...net), statCell('list', 'PIDs', s ? String(s.pids) : '—')));
+            el('div', { class: 'stats4' }, statCell('gauge', 'CPU', ...cpuReading(s)), statCell('memory-stick', 'Memory', ...memoryReading(s)), statCell('cloud', 'Network', ...net), statCell('list', 'PIDs', s ? String(s.pids) : '—')));
     };
 
     /* ---- toolbar ---- */
@@ -261,7 +263,7 @@ export const mountDockerView = (root, ctx) => {
         if (!s || !h) return [empty('circle-stop', c.state === 'running' ? 'Waiting for stats…' : 'Container is not running')];
         const netTop = Math.max(peak(h.net), 1024) * 1.2;
         return [
-            el('div', { class: 'stats4' }, statCell('gauge', 'CPU', ...cpuReading(s)), statCell('memory-stick', 'Memory', fmtBytes(s.memoryUsed)), statCell('cloud', 'Net', fmtBytes(s.networkRx + s.networkTx)), statCell('list', 'PIDs', String(s.pids))),
+            el('div', { class: 'stats4' }, statCell('gauge', 'CPU', ...cpuReading(s)), statCell('memory-stick', 'Memory', ...memoryReading(s)), statCell('cloud', 'Net', fmtBytes(s.networkRx + s.networkTx)), statCell('list', 'PIDs', String(s.pids))),
             chart('cpu', 'CPU', [fmtPercent(s.cpu, 2), cpuLimitText(s.cpuLimit)].filter(Boolean).join(' · '), area([{ values: h.cpu, color: 'var(--accent)' }], { max: 100, avg: mean(h.cpu), h: 70, points: HISTORY })),
             chart('memory-stick', 'Memory', `${fmtBytes(s.memoryUsed)} / ${fmtBytes(s.memoryLimit)}`, area([{ values: h.mem, color: 'var(--violet)' }], { max: 100, h: 70, points: HISTORY })),
             chart('arrow-down-up', 'Network', `↓ ${fmtRate(h.rx)} · ↑ ${fmtRate(h.tx)}`, area([{ values: h.net, color: 'var(--cyan)' }], { max: netTop, h: 70, points: HISTORY })),
