@@ -2280,6 +2280,7 @@ const ctx = {
     ui,
     isConnected: connected,
     openFile: (path, button) => editFile('files.read', path, button),
+    editorMode,
     openJournal: (unit) => {
         views.journal.setUnit(unit);
         showView('journal');

@@ -1,14 +1,30 @@
-/* Contract: install dnconfig, run setup items, and manage repositories on the connected host. */
-import { dnconfigRepository, dnconfigSetupItems } from '../dnconfig-operations.js';
-import { btn, el, ib, lbl } from './kit.js';
+/* Contract: install dnconfig, run setup items, manage repositories, compare/push/discard changed files and add files on the connected host. */
+import CodeMirror from 'codemirror';
+import DiffMatchPatch from 'diff-match-patch';
+import 'codemirror/addon/merge/merge.js';
+import 'codemirror/addon/merge/merge.css';
+import { dnconfigAuthenticated, dnconfigRepository, dnconfigSetupItems } from '../dnconfig-operations.js';
+import { icon } from '../icons.js';
+import { btn, el, empty, ib, lbl, pill } from './kit.js';
+
+// The merge addon reads these globals when it computes a diff.
+Object.assign(globalThis, { diff_match_patch: DiffMatchPatch, DIFF_DELETE: -1, DIFF_INSERT: 1, DIFF_EQUAL: 0 });
+const childPath = (directory, name) => `${directory === '/' ? '' : directory}/${name}`;
+const parentPath = (path) => path.slice(0, path.lastIndexOf('/')) || '/';
+// `git status -s` letters, worktree side first: what happened to the file on this server.
+const STATES = { M: ['warn', 'Modified'], D: ['bad', 'Deleted'], A: ['info', 'Added'], R: ['info', 'Renamed'], T: ['warn', 'Type changed'], U: ['bad', 'Conflict'] };
+const fileState = (code) => STATES[code[1].trim() || code[0]] ?? ['', code.trim()];
 
 export function mountDnconfig(root, ctx) {
+    const changed = el('div');
     const installed = el('div');
     const available = el('div');
+    const summary = el('div', { class: 'dn-pills' });
     const status = el('p', { class: 'dim', role: 'status' });
-    const output = el('pre', { class: 'lines', hidden: true });
-    const loadCatalog = btn('search', 'Load repositories');
-    const token = el('input', { class: 'in', type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: 512 });
+    const output = el('pre', { class: 'lines' });
+    const outputBox = el('details', { class: 'card dn-box', hidden: true }, el('summary', {}, lbl('terminal', 'Last output')), output);
+    const loadCatalog = btn('search', 'Load list');
+    const token = el('input', { class: 'in', type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: 512, placeholder: 'Needed to pull, push, install or create' });
     const setup = btn('download', 'Install dnconfig', {}, 'pri');
     setup.addEventListener('click', () => run('install-defaults'));
     const setupButtons = Object.entries(dnconfigSetupItems).map(([item, { label }]) => {
@@ -16,25 +32,30 @@ export function mountDnconfig(root, ctx) {
         button.addEventListener('click', () => run('setup', item));
         return button;
     });
-    const setupCard = el('div', { class: 'card', hidden: true },
-        el('div', { class: 'sec' }, lbl('settings-2', 'Setup items')),
-        ...setupButtons.map((button) => el('div', { class: 'prow' }, button)));
+    const setupBox = el('details', { class: 'card dn-box' },
+        el('summary', {}, lbl('settings-2', 'Server setup')),
+        el('div', { class: 'prow' }, el('div', {}, el('b', { text: 'dnconfig with Ubuntu defaults' }),
+            el('small', { text: 'Initial Configuration and the config-ubuntu repository.' })), setup),
+        el('div', { class: 'prow dn-setup', hidden: true }, ...setupButtons));
+    const changedCard = el('div', { class: 'card', hidden: true },
+        el('div', { class: 'sec' }, lbl('file-diff', 'Changes on this server')), changed);
     const installedCard = el('div', { class: 'card', hidden: true },
-        el('div', { class: 'sec' }, lbl('settings-2', 'Installed repositories')), installed);
+        el('div', { class: 'sec' }, lbl('package', 'Installed repositories')), installed);
     const availableCard = el('div', { class: 'card', hidden: true },
-        el('div', { class: 'sec' }, lbl('package', 'Available repositories'), loadCatalog), available);
+        el('div', { class: 'sec' }, lbl('download', 'Available on Gitea'), loadCatalog), available);
     root.classList.add('v-view');
-    root.append(
+    root.append(el('div', { class: 'page' },
         el('div', { class: 'card' },
-            el('div', { class: 'sec' }, lbl('download', 'dnconfig setup'), setup),
-            el('div', { class: 'prow dim', text: 'Includes Initial Configuration and the config-ubuntu repository.' }),
-            el('div', { class: 'prow' }, el('label', { class: 'fld' }, el('span', { text: 'Gitea repository token' }), token))),
-        setupCard,
+            el('div', { class: 'sec' }, lbl('settings-2', 'dnconfig'), summary),
+            el('div', { class: 'prow' }, el('label', { class: 'fld' },
+                el('span', { text: 'Gitea repository token (kept in memory only)' }), token))),
+        status,
+        changedCard,
         installedCard,
         availableCard,
-        status,
-        output,
-    );
+        setupBox,
+        outputBox,
+    ));
 
     let scope = Symbol();
     let detected = false;
@@ -49,36 +70,178 @@ export function mountDnconfig(root, ctx) {
         const refresh = ib('refresh-cw', 'Refresh dnconfig status', { disabled: busy });
         const pull = btn('download', 'Pull updates', { disabled: busy });
         const sync = btn('refresh-cw', 'Sync all', { disabled: busy || !changes.size });
+        const add = btn('file-plus', 'Add files', { disabled: busy });
         const update = btn('package', 'Update dnconfig', { disabled: busy });
         refresh.addEventListener('click', () => run('status'));
         pull.addEventListener('click', () => run('pull'));
         sync.addEventListener('click', () => run('sync'));
+        add.addEventListener('click', openPicker);
         update.addEventListener('click', () => run('self-update'));
-        ctx.setPageActions([refresh, pull, sync, update]);
+        ctx.setPageActions([refresh, pull, sync, add, update]);
+    }
+
+    // A `git status -s` line: two status letters, a space, then the path relative to /.
+    function fileRow(repository, line) {
+        const path = `/${line.slice(3)}`;
+        // Quoted (special characters) and renamed entries are listed but need the terminal.
+        const plain = !line.slice(3).startsWith('"') && !line.includes(' -> ');
+        const tools = plain ? [
+            ['file-diff', 'Compare', () => compare(repository, path)],
+            ['upload', 'Push to Gitea', () => run('add', repository, [path])],
+            ['undo-2', 'Discard local changes', () => run('discard', repository, [path])],
+        ].map(([name, title, onClick]) => {
+            const button = btn(name, title.split(' ')[0], { disabled: busy, title, 'aria-label': `${title}: ${path}` });
+            button.addEventListener('click', onClick);
+            return button;
+        }) : [];
+        const [tone, label] = fileState(line.slice(0, 2));
+        return el('div', { class: 'dn-file dn-changed' }, pill(tone, label),
+            el('span', { class: 'mono grow', text: plain ? path : line.slice(3) }), el('div', { class: 'dn-tools' }, ...tools));
+    }
+
+    async function compare(repository, path) {
+        if (busy || !ctx.isConnected()) return;
+        let data;
+        try {
+            data = await ctx.operate({ action: 'dnconfig.show', repository, paths: [path] }, { label: `Compare ${path}` });
+        } catch (error) {
+            status.textContent = error.message ?? String(error);
+            return;
+        }
+        const body = el('div', { class: 'dn-diff' },
+            el('div', { class: 'dn-diff-h' }, el('span', { text: `Gitea · ${repository}` }), el('span', { text: 'This server' })));
+        ctx.ui.openSheet({
+            title: path, subtitle: repository, icon: 'file-diff', size: 'xl', body,
+            actions: [
+                { label: 'Close' },
+                { label: 'Discard local changes', icon: 'undo-2', danger: true, onClick: () => { run('discard', repository, [path]); } },
+                { label: 'Push to Gitea', icon: 'upload', primary: true, onClick: () => { run('add', repository, [path]); } },
+            ],
+        });
+        CodeMirror.MergeView(body, {
+            origLeft: data.original, value: data.current, readOnly: true, revertButtons: false,
+            lineNumbers: true, mode: ctx.editorMode(path), collapseIdentical: 3,
+        });
+    }
+
+    function openPicker() {
+        if (busy || !ctx.isConnected()) return;
+        const selected = new Set();
+        const list = el('div', { class: 'dn-pick' });
+        const where = el('input', { class: 'in mono grow', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Folder' });
+        const up = ib('arrow-up', 'Parent folder');
+        const picked = el('div', { class: 'dn-picked' });
+        const target = el('select', { class: 'in', 'aria-label': 'Repository' },
+            ...[...changes.keys()].map((repository) => el('option', { value: repository, text: repository })),
+            el('option', { value: '', text: 'New repository…' }));
+        const name = el('input', { class: 'in', placeholder: 'config-myserver', spellcheck: 'false', autocomplete: 'off' });
+        const nameField = el('label', { class: 'fld' }, el('span', { text: 'New repository name' }), name);
+        const body = el('div', { class: 'form-col' },
+            el('label', { class: 'fld' }, el('span', { text: 'Repository' }), target), nameField,
+            el('form', { class: 'dn-where' }, up, where), list, picked);
+        const sheet = ctx.ui.openSheet({
+            title: 'Add files to a repository', icon: 'file-plus', size: 'lg', body,
+            actions: [{ label: 'Cancel' }, {
+                label: 'Add and push', icon: 'upload', primary: true, onClick: () => {
+                    if (!selected.size) throw new Error('Select files or folders to add.');
+                    const repository = target.value || (name.value.trim().startsWith('config-') ? '' : 'config-') + name.value.trim();
+                    if (!dnconfigRepository.test(repository)) throw new Error('Enter a repository name such as config-myserver.');
+                    run(target.value ? 'add' : 'new', repository, [...selected]);
+                },
+            }],
+        });
+        const submit = sheet.element.querySelector('[data-sheet-action="1"]');
+        const paint = () => {
+            nameField.hidden = target.value !== '';
+            submit.disabled = !selected.size;
+            picked.replaceChildren(...[...selected].map((path) => {
+                const remove = ib('x', `Remove ${path}`);
+                remove.addEventListener('click', () => {
+                    selected.delete(path);
+                    const box = list.querySelector(`input[data-path="${CSS.escape(path)}"]`);
+                    if (box) box.checked = false;
+                    paint();
+                });
+                return el('div', { class: 'dn-file' }, el('span', { class: 'mono grow', text: path }), remove);
+            }));
+        };
+        let request = 0;
+        const browse = async (path) => {
+            const current = ++request;
+            list.setAttribute('aria-busy', 'true');
+            try {
+                const data = await ctx.operate({ action: 'files.tree', path }, { background: true });
+                if (current !== request) return;
+                where.value = data.path;
+                up.disabled = data.path === '/';
+                const entries = [...data.entries].sort((a, b) =>
+                    (b.type === 'directory') - (a.type === 'directory') || a.name.localeCompare(b.name));
+                list.replaceChildren(...entries.map((entry) => {
+                    const path = childPath(data.path, entry.name);
+                    const box = el('input', { type: 'checkbox', checked: selected.has(path), 'data-path': path });
+                    box.addEventListener('change', () => {
+                        if (box.checked) selected.add(path);
+                        else selected.delete(path);
+                        paint();
+                    });
+                    const folder = entry.type === 'directory';
+                    const open = folder ? ib('chevron-right', `Open ${entry.name}`) : null;
+                    open?.addEventListener('click', () => browse(path));
+                    return el('div', { class: 'dn-file' },
+                        el('label', { class: 'chk grow' }, box, icon(folder ? 'folder' : 'file'), el('span', { class: 'mono', text: entry.name })),
+                        open);
+                }));
+                if (!entries.length) list.append(el('p', { class: 'dim', text: 'Empty folder.' }));
+            } catch (error) {
+                if (current === request) list.replaceChildren(el('p', { class: 'error', text: error.message ?? String(error) }));
+            } finally {
+                if (current === request) list.removeAttribute('aria-busy');
+            }
+        };
+        target.addEventListener('change', paint);
+        up.addEventListener('click', () => browse(parentPath(where.value)));
+        where.form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            browse(where.value.trim());
+        });
+        paint();
+        browse('/etc');
     }
 
     function render() {
         const row = (name, detail, action) => el('div', { class: 'prow' }, el('div', {}, name, detail), action);
-        installedCard.hidden = availableCard.hidden = setupCard.hidden = !detected;
+        const total = [...changes.values()].reduce((sum, { files }) => sum + files.length, 0);
+        installedCard.hidden = availableCard.hidden = !detected;
+        changedCard.hidden = !detected || !changes.size;
+        setupBox.querySelector('.dn-setup').hidden = !detected;
+        if (!detected && !checking) setupBox.open = true;
+        summary.replaceChildren(...(checking ? [pill('', 'Checking…')]
+            : !detected ? [pill('warn', 'Not installed')]
+                : [pill('ok', `${changes.size} installed`), pill(total ? 'warn' : 'ok', total ? `${total} changed` : 'In sync')]));
         setup.disabled = busy || checking;
         token.disabled = busy;
         setupButtons.forEach((button) => { button.disabled = busy; });
         loadCatalog.disabled = busy;
-        installed.replaceChildren(...[...changes].map(([repository, { revision, files }]) => {
-            const sync = btn('refresh-cw', 'Sync', { disabled: busy, 'aria-label': `Sync ${repository}` });
+        changed.replaceChildren(...[...changes].filter(([, { files }]) => files.length).map(([repository, { files }]) => {
+            const sync = btn('refresh-cw', 'Sync all', { disabled: busy, title: `Commit and push every change in ${repository}`, 'aria-label': `Sync ${repository}` });
             sync.addEventListener('click', () => run('sync', repository));
-            return row(repository, [
-                el('small', { text: revision ? `Revision ${revision}` : 'Revision unavailable' }),
-                files.length ? el('pre', { class: 'lines', text: files.join('\n') }) : el('small', { text: 'No local changes' }),
-            ], sync);
+            return el('div', { class: 'dn-group' },
+                el('div', { class: 'dn-file' }, el('b', { class: 'grow', text: repository }), sync),
+                files.map((line) => fileRow(repository, line)));
         }));
-        if (!installed.children.length && !busy) installed.append(row('No installed repositories.', null));
+        if (!changed.children.length) changed.append(empty('check', 'Every file matches its repository.'));
+        installed.replaceChildren(...[...changes].map(([repository, { revision, files }]) => row(
+            el('span', { class: 'mono', text: repository }),
+            el('small', { text: revision ? `Revision ${revision}` : 'Revision unavailable' }),
+            pill(files.length ? 'warn' : 'ok', files.length ? `${files.length} changed` : 'Clean'))));
+        if (!installed.children.length && !busy) installed.append(empty('package', 'No installed repositories.'));
         available.replaceChildren(...repositories.filter((repo) => !changes.has(repo)).map((repository) => {
             const install = btn('plus', 'Install', { disabled: busy, 'aria-label': `Install ${repository}` });
             install.addEventListener('click', () => run('install', repository));
-            return row(repository, null, install);
+            return row(el('span', { class: 'mono', text: repository }), null, install);
         }));
-        if (repositories.length && !available.children.length) available.append(row('All listed repositories are installed.', null));
+        if (repositories.length && !available.children.length) available.append(empty('check', 'All listed repositories are installed.'));
+        if (!repositories.length) available.append(el('p', { class: 'prow dim', text: 'Load the list to see the repositories your token can read.' }));
         actions();
     }
 
@@ -98,7 +261,7 @@ export function mountDnconfig(root, ctx) {
         return result;
     }
 
-    async function run(action, selection) {
+    async function run(action, selection, paths) {
         if (busy || checking || (action !== 'install-defaults' && !detected) || !ctx.isConnected()) return;
         const request = scope;
         const item = action === 'setup' ? selection : undefined;
@@ -116,13 +279,16 @@ export function mountDnconfig(root, ctx) {
             sync: [`Sync ${repository ?? 'all installed repositories'}?`, 'dnconfig commits local changes, integrates remote changes, pushes to Gitea and reloads affected services.'],
             install: [`Install ${repository}?`, 'dnconfig installs the repository into the live filesystem and runs its setup steps.'],
             'self-update': ['Update dnconfig?', 'dnconfig replaces its installed executable with the latest release.'],
+            add: [`Push ${paths?.length === 1 ? paths[0] : `${paths?.length} paths`} to ${repository}?`,
+                'dnconfig commits only these paths, takes Gitea\'s changes, pushes and reloads affected services. Never add secrets.'],
+            discard: [`Discard local changes to ${paths?.[0]}?`, 'The repository version replaces the file on this server and affected services reload.'],
+            new: [`Create ${repository}?`, 'dnconfig creates a private Gitea repository from the selected paths, installs it here and pushes. The token needs write:repository and write:user.'],
         }[action];
         if (confirmation && !(await ctx.ui.confirmAction({ title: confirmation[0], message: confirmation[1] }))) return;
         if (request !== scope || busy || !ctx.isConnected()) return;
 
         busy = true;
         status.textContent = 'Running dnconfig…';
-        output.hidden = true;
         render();
         try {
             if (action === 'status') {
@@ -134,7 +300,8 @@ export function mountDnconfig(root, ctx) {
                         action: `dnconfig.${action}`,
                         repository,
                         item,
-                        token: ['install-defaults', 'list', 'pull', 'sync', 'install'].includes(action) ? repositoryToken : undefined,
+                        paths,
+                        token: dnconfigAuthenticated.includes(action) ? repositoryToken : undefined,
                     },
                     { label: `dnconfig ${action}` },
                 );
@@ -144,7 +311,8 @@ export function mountDnconfig(root, ctx) {
                     if (!repositories.length) status.textContent = 'No available repositories found.';
                 } else {
                     output.textContent = result.output.trim() || 'Command completed.';
-                    output.hidden = false;
+                    outputBox.hidden = false;
+                    outputBox.open = true;
                     if (action !== 'install-defaults') {
                         const next = await readStatus();
                         if (request === scope) changes = next;
@@ -205,7 +373,7 @@ export function mountDnconfig(root, ctx) {
             repositories = [];
             changes = new Map();
             status.textContent = '';
-            output.hidden = true;
+            outputBox.hidden = true;
             output.textContent = '';
             render();
         },
