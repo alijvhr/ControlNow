@@ -39,7 +39,6 @@ import { btn, dot, el, empty, ib, makeTable, pill, tr } from './views/kit.js';
 import { mountHostView } from './views/host.js';
 import { mountDockerView } from './views/docker.js';
 import { mountLogTerminal } from './views/log-terminal.js';
-import { dnconfigSetup } from './dnconfig-operations.js';
 import { mountFileExplorer } from './views/file-explorer.js';
 import { mountJournalView, mountSystemdView } from './views/systemd.js';
 import { mountCronView } from './views/cron.js';
@@ -2298,7 +2297,6 @@ const ctx = {
         } else send();
         socket.terminal.focus();
     },
-    openDnconfigSetup: () => openTerminalTab('dnconfig', { independent: true }, dnconfigSetup),
     openContainerTerminal: (id, name) => openTerminalTab(name, { containerId: id }),
     setPageActions,
     setFab,

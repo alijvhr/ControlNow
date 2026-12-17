@@ -45,11 +45,16 @@ async fn ssh_host_fingerprint(host: String, port: u16) -> Result<String, String>
 }
 
 #[tauri::command]
-async fn ssh_exec(profile: Profile, command: String, seconds: u64) -> Result<String, String> {
+async fn ssh_exec(
+    profile: Profile,
+    command: String,
+    seconds: u64,
+    input: Option<String>,
+) -> Result<String, String> {
     let session = ssh::connect(&profile).await?;
     tokio::time::timeout(
-        Duration::from_secs(seconds.clamp(1, 120)),
-        ssh::exec(&session, command),
+        Duration::from_secs(seconds.clamp(1, 1800)),
+        ssh::exec_with_input(&session, command, input.as_deref()),
     )
     .await
     .map_err(|_| "The remote command timed out.".to_string())?

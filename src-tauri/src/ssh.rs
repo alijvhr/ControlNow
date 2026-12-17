@@ -248,8 +248,19 @@ async fn authenticate_local(
 }
 
 pub async fn exec(session: &client::Handle<Pin>, command: String) -> Result<String> {
+    exec_with_input(session, command, None).await
+}
+
+pub async fn exec_with_input(
+    session: &client::Handle<Pin>,
+    command: String,
+    input: Option<&str>,
+) -> Result<String> {
     let mut channel = session.channel_open_session().await.map_err(error)?;
     channel.exec(true, command).await.map_err(error)?;
+    if let Some(input) = input {
+        channel.data(input.as_bytes()).await.map_err(error)?;
+    }
     channel.eof().await.map_err(error)?;
     let mut output = Vec::new();
     let mut status = None;
@@ -814,9 +825,25 @@ mod tests {
             command: &[u8],
             session: &mut russh::server::Session,
         ) -> std::result::Result<(), Self::Error> {
-            assert_eq!(command, b"docker ps");
             session.channel_success(channel)?;
+            if command == b"read fixture input" {
+                return Ok(());
+            }
+            assert_eq!(command, b"docker ps");
             session.data(channel, &b"fixture container\n"[..])?;
+            session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            session.close(channel)
+        }
+
+        async fn data(
+            &mut self,
+            channel: russh::ChannelId,
+            data: &[u8],
+            session: &mut russh::server::Session,
+        ) -> std::result::Result<(), Self::Error> {
+            assert_eq!(data, b"fixture input\n");
+            session.data(channel, &b"input received\n"[..])?;
             session.exit_status_request(channel, 0)?;
             session.eof(channel)?;
             session.close(channel)
@@ -895,6 +922,13 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(result.unwrap(), "fixture container");
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            exec_with_input(&session, "read fixture input".to_string(), Some("fixture input\n")),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.unwrap(), "input received");
 
         let home = std::env::temp_dir().join(Uuid::new_v4().to_string());
         std::fs::create_dir_all(home.join(".ssh")).unwrap();

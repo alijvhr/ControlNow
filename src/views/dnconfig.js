@@ -1,5 +1,5 @@
-/* Contract: show the remote dnconfig repositories and run the selected management command. */
-import { dnconfigRepository } from '../dnconfig-operations.js';
+/* Contract: install dnconfig, run setup items, and manage repositories on the connected host. */
+import { dnconfigRepository, dnconfigSetupItems } from '../dnconfig-operations.js';
 import { btn, el, ib, lbl } from './kit.js';
 
 export function mountDnconfig(root, ctx) {
@@ -8,8 +8,17 @@ export function mountDnconfig(root, ctx) {
     const status = el('p', { class: 'dim', role: 'status' });
     const output = el('pre', { class: 'lines', hidden: true });
     const loadCatalog = btn('search', 'Load repositories');
-    const setup = btn('square-terminal', 'Interactive install', {}, 'pri');
-    setup.addEventListener('click', ctx.openDnconfigSetup);
+    const token = el('input', { class: 'in', type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: 512 });
+    const setup = btn('download', 'Install dnconfig', {}, 'pri');
+    setup.addEventListener('click', () => run('install-defaults'));
+    const setupButtons = Object.entries(dnconfigSetupItems).map(([item, { label }]) => {
+        const button = btn('play', label);
+        button.addEventListener('click', () => run('setup', item));
+        return button;
+    });
+    const setupCard = el('div', { class: 'card', hidden: true },
+        el('div', { class: 'sec' }, lbl('settings-2', 'Setup items')),
+        ...setupButtons.map((button) => el('div', { class: 'prow' }, button)));
     const installedCard = el('div', { class: 'card', hidden: true },
         el('div', { class: 'sec' }, lbl('settings-2', 'Installed repositories')), installed);
     const availableCard = el('div', { class: 'card', hidden: true },
@@ -17,16 +26,19 @@ export function mountDnconfig(root, ctx) {
     root.classList.add('v-view');
     root.append(
         el('div', { class: 'card' },
-            el('div', { class: 'sec' }, lbl('download', 'dnconfig installer'), setup),
-            el('div', { class: 'prow dim', text: 'Download the latest installer and choose setup steps and repositories in the terminal.' })),
+            el('div', { class: 'sec' }, lbl('download', 'dnconfig setup'), setup),
+            el('div', { class: 'prow dim', text: 'Includes Initial Configuration and the config-ubuntu repository.' }),
+            el('div', { class: 'prow' }, el('label', { class: 'fld' }, el('span', { text: 'Gitea repository token' }), token))),
+        setupCard,
         installedCard,
         availableCard,
         status,
         output,
     );
 
-    let scope;
+    let scope = Symbol();
     let detected = false;
+    let checking = false;
     let busy = false;
     let repositories = [];
     let changes = new Map();
@@ -47,8 +59,10 @@ export function mountDnconfig(root, ctx) {
 
     function render() {
         const row = (name, detail, action) => el('div', { class: 'prow' }, el('div', {}, name, detail), action);
-        installedCard.hidden = availableCard.hidden = !detected;
-        setup.disabled = busy;
+        installedCard.hidden = availableCard.hidden = setupCard.hidden = !detected;
+        setup.disabled = busy || checking;
+        token.disabled = busy;
+        setupButtons.forEach((button) => { button.disabled = busy; });
         loadCatalog.disabled = busy;
         installed.replaceChildren(...[...changes].map(([repository, { revision, files }]) => {
             const sync = btn('refresh-cw', 'Sync', { disabled: busy, 'aria-label': `Sync ${repository}` });
@@ -84,17 +98,27 @@ export function mountDnconfig(root, ctx) {
         return result;
     }
 
-    async function run(action, repository) {
-        if (busy || !detected || !ctx.isConnected()) return;
+    async function run(action, selection) {
+        if (busy || checking || (action !== 'install-defaults' && !detected) || !ctx.isConnected()) return;
         const request = scope;
+        const item = action === 'setup' ? selection : undefined;
+        const repository = action === 'setup' ? undefined : selection;
+        const repositoryToken = token.value.trim() || undefined;
+        if (action === 'install-defaults' && !repositoryToken) {
+            status.textContent = 'Enter a Gitea repository token to install config-ubuntu.';
+            token.focus();
+            return;
+        }
         const confirmation = {
+            'install-defaults': ['Install dnconfig with Ubuntu defaults?', 'This applies Initial Configuration and installs config-ubuntu on the connected host.'],
+            setup: [`Run ${dnconfigSetupItems[item]?.label}?`, 'This installs system packages and can modify services on the connected host.'],
             pull: ['Pull configuration updates?', 'dnconfig can update live files and reload affected services.'],
             sync: [`Sync ${repository ?? 'all installed repositories'}?`, 'dnconfig commits local changes, integrates remote changes, pushes to Gitea and reloads affected services.'],
             install: [`Install ${repository}?`, 'dnconfig installs the repository into the live filesystem and runs its setup steps.'],
             'self-update': ['Update dnconfig?', 'dnconfig replaces its installed executable with the latest release.'],
         }[action];
         if (confirmation && !(await ctx.ui.confirmAction({ title: confirmation[0], message: confirmation[1] }))) return;
-        if (request !== scope || busy) return;
+        if (request !== scope || busy || !ctx.isConnected()) return;
 
         busy = true;
         status.textContent = 'Running dnconfig…';
@@ -106,7 +130,12 @@ export function mountDnconfig(root, ctx) {
                 if (request === scope) changes = result;
             } else {
                 const result = await ctx.operate(
-                    { action: `dnconfig.${action}`, repository },
+                    {
+                        action: `dnconfig.${action}`,
+                        repository,
+                        item,
+                        token: ['install-defaults', 'list', 'pull', 'sync', 'install'].includes(action) ? repositoryToken : undefined,
+                    },
                     { label: `dnconfig ${action}` },
                 );
                 if (request !== scope) return;
@@ -116,14 +145,30 @@ export function mountDnconfig(root, ctx) {
                 } else {
                     output.textContent = result.output.trim() || 'Command completed.';
                     output.hidden = false;
-                    const next = await readStatus();
-                    if (request === scope) changes = next;
+                    if (action !== 'install-defaults') {
+                        const next = await readStatus();
+                        if (request === scope) changes = next;
+                    }
                 }
             }
             if (request === scope && status.textContent === 'Running dnconfig…') status.textContent = '';
         } catch (error) {
             if (request === scope) status.textContent = error.message ?? String(error);
         } finally {
+            if (request === scope && action === 'install-defaults') {
+                try {
+                    const { available } = await ctx.operate({ action: 'dnconfig.probe' }, { background: true });
+                    if (request === scope) {
+                        detected = available;
+                        if (available) {
+                            const next = await readStatus();
+                            if (request === scope) changes = next;
+                        }
+                    }
+                } catch (error) {
+                    if (request === scope && !status.textContent) status.textContent = error.message ?? String(error);
+                }
+            }
             if (request === scope) {
                 busy = false;
                 render();
@@ -134,23 +179,29 @@ export function mountDnconfig(root, ctx) {
 
     return {
         async detect() {
-            if (scope) return;
-            const request = Symbol();
-            scope = request;
+            if (detected || checking || busy || !ctx.isConnected()) return;
+            const request = scope;
+            checking = true;
+            render();
             try {
                 const { available } = await ctx.operate({ action: 'dnconfig.probe' }, { background: true });
-                if (scope !== request) return;
-                detected = available;
-                if (available && !root.hidden) run('status');
-                if (!available) scope = null;
+                if (scope === request) detected = available;
             } catch {
-                if (scope === request) scope = null;
+                // The next connection check can retry the probe.
+            } finally {
+                if (scope === request) {
+                    checking = false;
+                    render();
+                    if (detected && !root.hidden) run('status');
+                }
             }
         },
         reset() {
-            scope = null;
+            scope = Symbol();
             detected = false;
+            checking = false;
             busy = false;
+            token.value = '';
             repositories = [];
             changes = new Map();
             status.textContent = '';

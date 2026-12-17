@@ -1,15 +1,43 @@
 /* Contract: detect dnconfig on the connected host and execute its supported GUI operations. */
 const findExecutable = 'tool=/usr/local/bin/dnconfig; if [ ! -x "$tool" ]; then tool=$(command -v dnconfig); fi; [ -n "$tool" ] && [ -x "$tool" ]';
+const requireExecutable = `${findExecutable} || { echo 'dnconfig is unavailable on this server.' >&2; exit 127; }`;
+const releaseApi = 'https://git.alijvhr.ir/api/v1/repos/operations/config/releases/latest';
+const supportsSetup = (flag) => `"$tool" --help | grep -qF -- '${flag}'`;
+const bootstrap = (flag) => String.raw`
+    if ! { ${findExecutable}; } || ! ${supportsSetup(flag)}; then
+        command -v curl >/dev/null || { echo 'Install curl on the connected host to download dnconfig.' >&2; exit 1; }
+        release=$(curl -qfsS --connect-timeout 15 --max-time 60 '${releaseApi}') || exit 1;
+        path=$(printf '%s\n' "$release" | sed -nE 's|.*"(https://git\.alijvhr\.ir/operations/config/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/install\.sh)".*|\1|p' | head -n 1);
+        [ -n "$path" ] || { echo 'The latest dnconfig release has no install.sh asset.' >&2; exit 1; }
+        tmp=$(mktemp /usr/local/bin/.dnconfig.XXXXXX) || exit 1;
+        trap 'rm -f -- "$tmp"' EXIT;
+        curl -qfsS --connect-timeout 15 --max-time 120 -o "$tmp" "$path" &&
+            bash -n "$tmp" && chmod 0755 "$tmp" && mv -fT -- "$tmp" /usr/local/bin/dnconfig || exit 1;
+        tool=/usr/local/bin/dnconfig;
+        printf '%s\n' 'Installed /usr/local/bin/dnconfig.';
+    fi`;
+const readToken = 'IFS= read -r repository_token || { echo "Could not read the Gitea token." >&2; exit 1; };';
+const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+const privilegedShell = (script) => `if [ "$(id -u)" -eq 0 ]; then exec /bin/sh -c ${quote(script)}; fi
+    exec sudo -n -- /bin/sh -c ${quote(script)}`;
+
 export const dnconfigRepository = /^config-[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/;
-const bootstrapUrl = 'https://git.alijvhr.ir/operations/config/raw/branch/main/install.sh';
-export const dnconfigSetup = `(
-    installer=$(mktemp) || exit 1;
-    trap 'rm -f -- "$installer"' EXIT;
-    printf '%s\\n' 'Downloading the latest dnconfig installer…';
-    curl -qfsSL --connect-timeout 15 --max-time 120 -o "$installer" '${bootstrapUrl}' || exit 1;
-    bash -n "$installer" || exit 1;
-    if [ "$(id -u)" -eq 0 ]; then bash -s < "$installer"; else sudo -- bash -s < "$installer"; fi
-)`.trim().split('\n').map((line) => line.trim()).join(' ');
+export const dnconfigSetupItems = {
+    systemconfiguration: { flag: '--initial-config', label: 'Initial Configuration', timeout: 900000 },
+    docker: { flag: '--docker', label: 'Install Docker', timeout: 900000 },
+    nginx: { flag: '--nginx', label: 'Install Nginx', timeout: 1800000 },
+};
+
+const requireSetupFlag = (flag) => `${supportsSetup(flag)} ||
+    { echo 'Update dnconfig before running this setup step.' >&2; exit 1; }`;
+const runSetup = (commands) => `
+    log=$(mktemp) || exit 1;
+    trap 'rm -f -- "$log"' EXIT;
+    ( ${commands} ) >"$log" 2>&1;
+    result=$?;
+    tail -c 65536 -- "$log";
+    exit "$result"`;
+const invalid = (message) => Object.assign(new Error(message), { statusCode: 400 });
 
 export async function dnconfigOperation(profile, body, command) {
     const action = body.action.slice('dnconfig.'.length);
@@ -18,21 +46,47 @@ export async function dnconfigOperation(profile, body, command) {
         return { available: output.trim() === 'installed' };
     }
 
-    let args;
-    const repository = body.repository;
-    if ((action === 'install' || (action === 'sync' && repository !== undefined))
-        && (typeof repository !== 'string' || !dnconfigRepository.test(repository))) {
-        throw Object.assign(new Error('Choose a valid config repository.'), { statusCode: 400 });
+    const { repository, token, item } = body;
+    const authenticated = ['install-defaults', 'list', 'pull', 'sync', 'install'].includes(action);
+    if (authenticated && token !== undefined &&
+        (typeof token !== 'string' || !token || token.length > 512 || /[\0\r\n]/.test(token))) {
+        throw invalid('Enter a valid Gitea repository token.');
     }
-    if (['status', 'list', 'pull', 'sync', 'install', 'self-update'].includes(action)) {
-        args = action;
-        if (repository && ['install', 'sync'].includes(action)) args += ` '${repository}'`;
-    } else {
-        throw Object.assign(new Error('Unknown dnconfig action.'), { statusCode: 400 });
+    const input = authenticated && token ? `${token}\n` : undefined;
+
+    if (action === 'install-defaults') {
+        if (!input) throw invalid('Enter a Gitea repository token to install config-ubuntu.');
+        const { flag, timeout } = dnconfigSetupItems.systemconfiguration;
+        return command(profile, privilegedShell(`
+            ${readToken}
+            ${bootstrap(flag)}
+            ${requireSetupFlag(flag)}
+            ${runSetup(`"$tool" ${flag} && CONFIG_TOKEN="$repository_token" "$tool" install config-ubuntu`)}
+        `), timeout, input);
     }
 
-    const script = `${findExecutable} || { echo 'dnconfig is unavailable on this server.' >&2; exit 127; };
-        if [ "$(id -u)" -eq 0 ]; then exec "$tool" ${args}; fi
-        exec sudo -n -- "$tool" ${args}`;
-    return command(profile, script, 120000);
+    if (action === 'setup') {
+        if (!Object.hasOwn(dnconfigSetupItems, item)) throw invalid('Choose a valid dnconfig setup item.');
+        const { flag, timeout } = dnconfigSetupItems[item];
+        return command(profile, privilegedShell(`
+            ${requireExecutable}
+            ${requireSetupFlag(flag)}
+            ${runSetup(`"$tool" ${flag}`)}
+        `), timeout);
+    }
+
+    if (!['status', 'list', 'pull', 'sync', 'install', 'self-update'].includes(action)) {
+        throw invalid('Unknown dnconfig action.');
+    }
+    const usesRepository = action === 'install' || (action === 'sync' && repository !== undefined);
+    if (usesRepository && (typeof repository !== 'string' || !dnconfigRepository.test(repository))) {
+        throw invalid('Choose a valid config repository.');
+    }
+    const args = usesRepository ? `${action} '${repository}'` : action;
+    const script = input
+        ? privilegedShell(`${requireExecutable}; ${readToken} CONFIG_TOKEN="$repository_token" exec "$tool" ${args}`)
+        : `${requireExecutable};
+            if [ "$(id -u)" -eq 0 ]; then exec "$tool" ${args}; fi
+            exec sudo -n -- "$tool" ${args}`;
+    return command(profile, script, 120000, input);
 }

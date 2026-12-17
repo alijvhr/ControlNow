@@ -42,11 +42,12 @@ export const terminal = (profile, cols, rows, receive, { vmName = null, containe
     };
 };
 
-const command = async (profile, command, timeout = 30000) => ({
+const command = async (profile, command, timeout = 30000, input) => ({
     output: await invoke('ssh_exec', {
         profile,
         command,
         seconds: timeout / 1000,
+        input,
     }),
 });
 
