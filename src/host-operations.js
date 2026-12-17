@@ -89,24 +89,50 @@ const METRICS_SCRIPT = [
     'true',
 ].join('; ');
 
-/* Per-process usage: ps plus two /proc samples 1 s apart. Network is per non-host netns (container), not per process. */
+const CPU_LIMIT_FORMAT = '{{.Id}}\t{{.HostConfig.NanoCpus}}\t{{.HostConfig.CpuQuota}}\t{{.HostConfig.CpuPeriod}}\t{{.HostConfig.CpusetCpus}}';
+const DOCKER_CPU_LIMITS = `if [ -n "$ids" ]; then
+    echo @@cpus; docker info --format '{{.NCPU}}' 2>/dev/null
+    echo @@limits; docker inspect --type container --format ${quote(CPU_LIMIT_FORMAT)} $ids 2>/dev/null
+fi`;
+
+/* Strip the parenthesized command before reading utime, stime and starttime from each stat record. */
+const PROCESS_CPU_SAMPLE = String.raw`awk 'BEGIN {
+    for (i = 1; i < ARGC; i++) {
+        path = ARGV[i]
+        stat = ""
+        while ((getline part < path) > 0) stat = stat part
+        close(path)
+        if (stat !~ /^[0-9]+ \(/) continue
+        pid = stat
+        sub(/ .*/, "", pid)
+        sub(/^.*\) /, "", stat)
+        if (split(stat, fields, " ") >= 20) print pid, fields[12], fields[13], fields[20]
+    }
+}' /proc/[0-9]*/stat`;
+
+/* Network is per non-host network namespace. CPU, disk and network use two /proc snapshots. */
 const PROCESSES_SCRIPT = [
     'export LC_ALL=C',
     'h=$(readlink /proc/1/ns/net 2>/dev/null || readlink /proc/self/ns/net 2>/dev/null)',
     "nsl=$(ls -l /proc/[0-9]*/ns/net 2>/dev/null | awk -v h=\"$h\" '$NF!=h{split($(NF-2),p,\"/\"); print p[3], $NF}')",
     'sample() {',
+    '  echo "@@uptime$1"; cut -d" " -f1 /proc/uptime',
+    '  echo "@@cpu$1"; ' + PROCESS_CPU_SAMPLE,
     '  echo "@@$1"; grep -HE \'^(read|write)_bytes\' /proc/[0-9]*/io 2>/dev/null',
     '  echo "@@n$1"; printf \'%s\\n\' "$nsl" | awk \'NF&&!s[$2]++{f="/proc/"$1"/net/dev"; rx=tx=0; while((getline l<f)>0){if(l~/:/&&l!~/^ *lo:/){sub(/^[^:]*:/,"",l); split(l,a); rx+=a[1]; tx+=a[9]}} close(f); print $2, rx, tx}\'',
     '}',
-    'echo @@ps; { ps -eo pid=,user=,pcpu=,pmem=,rss=,args= 2>/dev/null || ps -o pid,user,pcpu,args 2>/dev/null | awk \'NR>1{p=$1;u=$2;c=$3;$1=$2=$3="";sub(/^ +/,"");print p,u,c,0,0,$0}\'; } | cut -c1-300',
+    'echo @@ticks; getconf CLK_TCK 2>/dev/null',
+    'sample a; sleep 1; sample b',
+    'echo @@ps; { ps -eo pid=,user=,pmem=,rss=,args= 2>/dev/null || ps -o pid,user,args 2>/dev/null | awk \'NR>1{p=$1;u=$2;$1=$2="";sub(/^ +/,"");print p,u,0,0,$0}\'; } | cut -c1-300',
     'echo @@ns; printf \'%s\\n\' "$nsl"',
     'echo @@cg; grep -HE \'docker[-/][0-9a-f]{12,}\' /proc/[0-9]*/cgroup 2>/dev/null',
-    'echo @@docker; docker ps --no-trunc --format \'{{.ID}}\\t{{.Names}}\' 2>/dev/null',
-    'sample a; sleep 1; sample b',
+    'containers=$(docker ps --no-trunc --format \'{{.ID}}\\t{{.Names}}\' 2>/dev/null)',
+    'echo @@docker; printf "%s\\n" "$containers"',
+    'ids=$(printf "%s\\n" "$containers" | cut -f1)',
+    DOCKER_CPU_LIMITS,
     'true',
 ].join('\n');
 
-const CPU_LIMIT_FORMAT = '{{.Id}}\t{{.HostConfig.NanoCpus}}\t{{.HostConfig.CpuQuota}}\t{{.HostConfig.CpuPeriod}}\t{{.HostConfig.CpusetCpus}}';
 const NGINX_LIST_SCRIPT = [
     'set -e',
     'for entry in /etc/nginx/sites-*; do',
@@ -539,7 +565,7 @@ async function dispatch(profile, body, { command, files }) {
             (
                 await command(
                     profile,
-                    `docker stats --no-stream --no-trunc --format '{{json .}}' || exit $?; echo @@cpus; docker info --format '{{.NCPU}}' 2>/dev/null; echo @@limits; ids=$(docker ps --no-trunc -q); if [ -n "$ids" ]; then docker inspect --type container --format ${quote(CPU_LIMIT_FORMAT)} $ids 2>/dev/null || true; fi`,
+                    `docker stats --no-stream --no-trunc --format '{{json .}}' || exit $?; ids=$(docker ps --no-trunc -q); ${DOCKER_CPU_LIMITS} || true`,
                     60000,
                 )
             ).output,

@@ -101,27 +101,41 @@ test('parseFilesystems keeps mount names and usage from df while omitting contai
 
 test('parseProcesses joins containers, io and network rates', () => {
     const id = 'b'.repeat(64);
+    const nested = 'c'.repeat(64);
     const out = [
         '@@ps',
-        '    1 root      0.0  0.1 14436 /sbin/init splash',
-        ' 4242 www-data 12.5  3.2  2048 nginx: worker process',
-        '   77 root 1.0 8.0 0 [kthread]',
+        '    1 root      0.1 14436 /sbin/init splash',
+        ' 4242 www-data  3.2  2048 nginx: worker process',
+        '   77 root 8.0 0 [kthread]',
+        '   78 root 0.0 128 [reused]',
         '@@ns', '4242 net:[9]',
-        '@@cg', `/proc/4242/cgroup:0::/system.slice/docker-${id}.scope`, `/proc/9/cgroup:12:cpu:/docker/${'c'.repeat(64)}`,
+        '@@cg', `/proc/4242/cgroup:0::/system.slice/docker-${id}.scope/docker-${nested}.scope/tasks`,
+        `/proc/77/cgroup:12:cpu:/docker/${nested}/tasks`,
         '@@docker', `${id}\tweb-1`,
+        '@@cpus', '24',
+        '@@limits', `${id}\t0\t0\t0\t0-17`,
+        '@@ticks', '100',
+        '@@uptimea', '10', '@@uptimeb', '11.25',
+        '@@cpua', '1 100 50 1', '4242 100 40 2', '77 10 10 3', '78 1 1 4',
+        '@@cpub', '1 100 50 1', '4242 200 52 2', '77 13 12 3', '78 50 51 5',
         '@@a', '/proc/1/io:read_bytes: 100', '/proc/1/io:write_bytes: 10', '/proc/4242/io:read_bytes: 0', '/proc/4242/io:write_bytes: 0',
         '@@na', 'net:[9] 1000 500',
         '@@b', '/proc/1/io:read_bytes: 4196', '/proc/1/io:write_bytes: 10', '/proc/4242/io:read_bytes: 5', '/proc/4242/io:write_bytes: 6',
         '@@nb', 'net:[9] 3000 800',
     ].join('\n');
     const { items } = parseProcesses(out);
-    assert.deepEqual(items.map((p) => p.pid), [4242, 77, 1]);
+    assert.deepEqual(items.map((p) => p.pid), [4242, 77, 1, 78]);
     assert.deepEqual(items[0], {
-        pid: 4242, user: 'www-data', container: 'web-1', cpu: 12.5, memory: 3.2, rss: 2048 * 1024,
-        read: 5, write: 6, rx: 2000, tx: 300, command: 'nginx: worker process',
+        pid: 4242, user: 'www-data', container: 'web-1', cpu: 4.977777777777778, cpuPerCore: 89.6, cpuLimit: 18, memory: 3.2, rss: 2048 * 1024,
+        read: 4, write: 4.8, rx: 1600, tx: 240, command: 'nginx: worker process',
     });
-    assert.deepEqual([items[2].container, items[2].read, items[2].write, items[2].rx], ['', 4096, 0, null]);
+    const docker = parseStats(`${JSON.stringify({ ID: id, CPUPerc: '89.6%' })}\n@@cpus\n24\n@@limits\n${id}\t0\t0\t0\t0-17`).items[0];
+    assert.equal(items[0].cpu, docker.cpu);
+    assert.deepEqual([items[2].container, items[2].cpu, items[2].read, items[2].write, items[2].rx], ['', 0, 3276.8, 0, null]);
+    assert.equal(items[1].container, nested.slice(0, 12));
+    assert.equal(items[1].cpu, 4);
     assert.equal(items[1].read, null);
+    assert.equal(items[3].cpu, null);
     assert.deepEqual(parseProcesses('').items, []);
 });
 

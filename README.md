@@ -17,6 +17,7 @@ The installed app supports hybrid post-quantum key exchange with ML-KEM and SNTR
 - **Nginx → Logs** reads recent lines from accessible default and configured access and error log files. Select the file and line count, then filter the loaded lines.
 - **dnconfig → Install dnconfig** downloads the released tool, runs Initial Configuration, and installs `config-ubuntu`. Use **Setup items** to run Initial Configuration, Docker, or Nginx individually. Enter a Gitea repository token to load and install private config repositories or pull and sync their updates. The page clears the token when you disconnect. Setup needs root or passwordless sudo and the download needs `curl` on the host. In the browser panel, token entry requires ControlNow Server 1.7.0 or later.
 - **Docker → Logs** and **Compose → Logs** use xterm to display ANSI colors and formatting.
+- **Task manager** samples live CPU usage. Container processes use the same CPU capacity as the Docker view when available. Process details also show usage relative to one logical CPU, the scale used for host processes.
 - **Compose → Edit file** opens the project's discovered Compose YAML in the editor. After saving, use the project's Compose actions to apply changes.
 - **Overview → Mounted filesystems** shows capacity, usage, and available space for local mounts.
 - **Activity** at the bottom shows app operations and their outcomes. Uploads, downloads, and rsync copies show percentages when the transfer reports progress.

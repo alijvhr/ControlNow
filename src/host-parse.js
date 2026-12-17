@@ -103,7 +103,7 @@ export const parseFilesystems = (output) => ({
     }).sort((a, b) => a.mount.localeCompare(b.mount)),
 });
 
-/* Sections come from PROCESSES_SCRIPT: ps rows, non-host netns, cgroup lines, docker names and two /proc samples 1 s apart. */
+/* Sections come from PROCESSES_SCRIPT: ps rows, cgroups, Docker metadata and two /proc samples. */
 const procIo = (lines) => {
     const io = {};
     for (const line of lines) {
@@ -116,44 +116,69 @@ const procNet = (lines) => Object.fromEntries(lines.flatMap((line) => {
     const [ns, rx, tx] = line.trim().split(/\s+/);
     return ns && tx !== undefined ? [[ns, { rx: num(rx), tx: num(tx) }]] : [];
 }));
+const procCpu = (lines) => new Map(lines.flatMap((line) => {
+    const match = /^(\d+) (\d+) (\d+) (\d+)$/.exec(line);
+    if (!match) return [];
+    const [, pid, userTicks, systemTicks, start] = match;
+    return [[pid, { ticks: Number(userTicks) + Number(systemTicks), start }]];
+}));
+
 export const parseProcesses = (output) => {
     const s = sections(output);
-    const names = Object.fromEntries((s.docker ?? []).flatMap((line) => {
+    const limits = parseCpuLimits(s.cpus, s.limits);
+    const names = new Map((s.docker ?? []).flatMap((line) => {
         const [id, name] = line.split('\t');
         return id && name ? [[id.trim(), name.trim()]] : [];
     }));
-    const container = {};
+    const containers = new Map();
     for (const line of s.cg ?? []) {
-        const m = line.match(/^\/proc\/(\d+)\/cgroup:.*docker[-/]([0-9a-f]{12,})/);
-        if (m) container[m[1]] = names[m[2]] ?? m[2].slice(0, 12);
+        const pid = /^\/proc\/(\d+)\/cgroup:/.exec(line)?.[1];
+        if (!pid) continue;
+        const ids = [...line.matchAll(/\/docker[-/]([0-9a-f]{12,64})(?=(?:\.scope)?(?:\/|$))/g)].reverse();
+        // A nested cgroup may mention another Docker daemon's container. Prefer IDs known on this host.
+        const matching = ids.find(([, id]) => names.has(id) || limits.has(id)) ?? (!containers.has(pid) ? ids[0] : null);
+        if (matching) containers.set(pid, matching[1]);
     }
     const netns = Object.fromEntries((s.ns ?? []).flatMap((line) => {
         const [pid, ns] = line.trim().split(/\s+/);
         return ns ? [[pid, ns]] : [];
     }));
     const [io1, io2, n1, n2] = [procIo(s.a ?? []), procIo(s.b ?? []), procNet(s.na ?? []), procNet(s.nb ?? [])];
-    const diff = (x, y) => (Number.isFinite(x) && Number.isFinite(y) ? Math.max(0, y - x) : null); // samples are 1 s apart
+    const [cpu1, cpu2] = [procCpu(s.cpua ?? []), procCpu(s.cpub ?? [])];
+    const elapsed = Number(s.uptimeb?.[0]) - Number(s.uptimea?.[0]);
+    const ticks = num(s.ticks?.[0]);
+    const rate = (x, y) => (elapsed > 0 && Number.isFinite(x) && Number.isFinite(y) ? Math.max(0, y - x) / elapsed : null);
     return {
         items: (s.ps ?? [])
             .flatMap((line) => {
-                const m = line.match(/^\s*(\d+)\s+(\S+)\s+([\d.]+)\s+([\d.]+)\s+(\d+)\s+(.+)$/);
+                const m = line.match(/^\s*(\d+)\s+(\S+)\s+([\d.]+)\s+(\d+)\s+(.+)$/);
                 if (!m) return [];
-                const ns = netns[m[1]];
+                const [, pid, user, memory, rss, command] = m;
+                const ns = netns[pid];
+                const container = containers.get(pid);
+                const cpuLimit = limits.get(container) ?? null;
+                const before = cpu1.get(pid);
+                const after = cpu2.get(pid);
+                const cpuPerCore = elapsed > 0 && ticks > 0 && before && after?.start === before.start && after.ticks >= before.ticks
+                    ? (100 * (after.ticks - before.ticks)) / (ticks * elapsed)
+                    : null;
                 return [{
-                    pid: Number(m[1]),
-                    user: m[2],
-                    container: container[m[1]] ?? '',
-                    cpu: num(m[3]),
-                    memory: num(m[4]),
-                    rss: Number(m[5]) * 1024,
-                    read: diff(io1[m[1]]?.read, io2[m[1]]?.read),
-                    write: diff(io1[m[1]]?.write, io2[m[1]]?.write),
-                    rx: ns ? diff(n1[ns]?.rx, n2[ns]?.rx) : null,
-                    tx: ns ? diff(n1[ns]?.tx, n2[ns]?.tx) : null,
-                    command: m[6].trim(),
+                    pid: Number(pid),
+                    user,
+                    container: names.get(container) ?? container?.slice(0, 12) ?? '',
+                    cpu: cpuPerCore === null ? null : cpuPerCore / (cpuLimit ?? 1),
+                    cpuPerCore,
+                    cpuLimit,
+                    memory: num(memory),
+                    rss: Number(rss) * 1024,
+                    read: rate(io1[pid]?.read, io2[pid]?.read),
+                    write: rate(io1[pid]?.write, io2[pid]?.write),
+                    rx: ns ? rate(n1[ns]?.rx, n2[ns]?.rx) : null,
+                    tx: ns ? rate(n1[ns]?.tx, n2[ns]?.tx) : null,
+                    command: command.trim(),
                 }];
             })
-            .sort((x, y) => y.cpu - x.cpu),
+            .sort((x, y) => (y.cpu ?? -1) - (x.cpu ?? -1)),
     };
 };
 
@@ -230,15 +255,20 @@ const cpusetSize = (value) => {
     return size;
 };
 
-export const parseStats = (output) => {
-    const [stats, host = '', limits = ''] = String(output ?? '').split(/^@@(?:cpus|limits)$/m);
-    const hostCpus = num(host.trim());
-    const cpuLimits = new Map(rows(limits).filter(Boolean).map((line) => {
+const parseCpuLimits = (host = [], limits = []) => {
+    const hostCpus = num(host[0]);
+    return new Map(limits.filter(Boolean).map((line) => {
         const [id, nano, quota, period, cpuset = ''] = line.split('\t');
         const caps = [hostCpus, num(nano) / 1e9, num(quota) / (num(period) || 100000), cpusetSize(cpuset)];
         const activeCaps = caps.filter((n) => n > 0);
         return [id, activeCaps.length ? Math.min(...activeCaps) : null];
     }));
+};
+
+export const parseStats = (output) => {
+    const [stats, metadata = ''] = String(output ?? '').split(/(?=^@@cpus\r?$)/m);
+    const { cpus, limits } = sections(metadata);
+    const cpuLimits = parseCpuLimits(cpus, limits);
     return { items: rows(stats).flatMap((line) => {
         let row;
         try {

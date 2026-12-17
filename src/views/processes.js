@@ -2,10 +2,10 @@
 import './systemd.css';
 import './views.css';
 import { bar, btn, el, empty, ib, makeTable, poller, tr } from './kit.js';
-import { fmtBytes, fmtRate } from './metrics.js';
+import { fmtBytes, fmtPercent, fmtRate } from './metrics.js';
 
 const SORTS = {
-    cpu: ['CPU', (p) => p.cpu], ram: ['RAM', (p) => p.rss], net: ['Network', (p) => (p.rx ?? 0) + (p.tx ?? 0)],
+    cpu: ['CPU', (p) => p.cpu ?? -1], ram: ['RAM', (p) => p.rss], net: ['Network', (p) => (p.rx ?? 0) + (p.tx ?? 0)],
     io: ['Disk IO', (p) => (p.read ?? 0) + (p.write ?? 0)], pid: ['PID', (p) => p.pid],
 };
 const cols = [
@@ -25,7 +25,9 @@ export const mountProcessesView = (root, ctx) => {
     const refresh = ib('refresh-cw', 'Refresh processes');
     const error = el('p', { class: 'v-err', role: 'alert', hidden: true });
     const body = el('div', { class: 'card' });
-    root.append(el('div', { class: 'page' }, el('div', { class: 'systemd-toolbar' }, sort, refresh), error, body));
+    root.append(el('div', { class: 'page' }, el('div', { class: 'systemd-toolbar' }, sort, refresh),
+        el('p', { class: 'dim', text: 'CPU usage is relative to the container’s capacity when available, or to one logical CPU.' }),
+        error, body));
 
     const render = () => {
         if (!procs.length) return body.replaceChildren(empty('cpu', loaded ? 'No processes found' : 'Loading processes…'));
@@ -37,7 +39,7 @@ export const mountProcessesView = (root, ctx) => {
             link.addEventListener('click', () => openProcess(p));
             tl.append(tr([
                 el('span', { class: 'mono', text: String(p.pid) }),
-                el('div', { class: 'mt' }, el('span', { text: `${Number(p.cpu).toFixed(1)}%` }), bar(Math.min(100, p.cpu))),
+                el('div', { class: 'mt' }, el('span', { text: fmtPercent(p.cpu, 2) }), p.cpu == null ? null : bar(Math.min(100, p.cpu))),
                 el('span', { class: 'mono', text: `${Number(p.memory).toFixed(1)}%` }),
                 link,
             ], cols));
@@ -66,7 +68,8 @@ export const mountProcessesView = (root, ctx) => {
         const row = (label, value) => el('p', {}, el('b', { text: `${label}: ` }), el('span', { class: 'mono', text: String(value) }));
         const details = el('div', { class: 'v-view v-systemd systemd-detail' },
             row('PID', p.pid), row('User', p.user), row('Command', p.command), row('Container', p.container || '—'),
-            row('CPU', `${Number(p.cpu).toFixed(1)}%`), row('RAM', ram(p)),
+            p.cpuLimit ? row(`CPU (container capacity of ${Number(p.cpuLimit.toFixed(3))} ${p.cpuLimit === 1 ? 'CPU' : 'CPUs'})`, fmtPercent(p.cpu, 2)) : null,
+            row('CPU (one logical CPU = 100%)', fmtPercent(p.cpuPerCore, 2)), row('RAM', ram(p)),
             row('Disk IO read / write', rate2(p.read, p.write)), row('Network rx / tx', rate2(p.rx, p.tx)),
             el('p', { class: 'dim', text: p.rx == null ? 'Network is not available for host processes (they share the host interfaces).' : 'Network is the traffic of the whole container namespace.' }));
         ctx.ui.openSheet({
