@@ -1,0 +1,120 @@
+.v-processes .proc-sum {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.v-processes .proc-sum > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+}
+
+.v-processes .proc-sum small {
+    color: var(--muted);
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.v-processes .proc-sum b {
+    font-family: var(--mono);
+    font-size: 15px;
+    overflow-wrap: anywhere;
+}
+
+.v-processes .proc-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.v-processes .proc-bar .search {
+    flex: 1 1 200px;
+    min-inline-size: 0;
+}
+
+.v-processes .proc-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.v-processes .tr {
+    grid-template-columns: 58px 86px 112px 120px 120px minmax(0, 1fr) 36px;
+}
+
+.v-processes .tr.th .proc-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+}
+
+.v-processes .tr.th .proc-sort:hover,
+.v-processes .tr.th [aria-sort] .proc-sort {
+    color: var(--accent);
+}
+
+.v-processes .tr.th .icon {
+    inline-size: 12px;
+    block-size: 12px;
+}
+
+.v-processes .proc-cell {
+    display: block;
+    font-family: var(--mono);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.v-processes .systemd-unit-link .proc-sub {
+    display: none;
+}
+
+@media (max-width: 1100px) {
+    .v-processes .tr {
+        grid-template-columns: 58px 86px 112px minmax(0, 1fr) 36px;
+    }
+
+    .v-processes .c-net,
+    .v-processes .c-io {
+        display: none;
+    }
+}
+
+@media (max-width: 760px) {
+    .v-processes .tr {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .v-processes .systemd-unit-link .proc-sub {
+        display: block;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 11px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .v-processes .proc-sum b {
+        font-size: 13px;
+    }
+}
