@@ -17,8 +17,9 @@ test('dnconfig installs the released tool and defaults directly, then reuses the
     writeFileSync(fixture, `#!/bin/sh
 case "$1" in
     --help) printf '%s\\n' ' --initial-config --docker --nginx';;
-    install|list)
-        [ "$CONFIG_TOKEN" = "$FIXTURE_TOKEN" ] || exit 23;
+    install|list|new|config-ci)
+        [ "$2" = show ] && { printf 'repo %s\n' "$3"; exit 0; };
+        [ "$2" = discard ] || [ "$CONFIG_TOKEN" = "$FIXTURE_TOKEN" ] || exit 23;
         printf '%s\\n' "$*" >> "$FIXTURE_LOG";
         ;;
     *) printf '%s\\n' "$*" >> "$FIXTURE_LOG";;
@@ -63,10 +64,18 @@ esac
     await run('setup', { item: 'docker' });
     await run('install', { repository: 'config-ci', token });
     await run('list', { token });
+    const live = join(folder, "it's live.conf");
+    writeFileSync(live, 'server\n');
+    assert.deepEqual(await run('show', { repository: 'config-ci', paths: [live] }),
+        { path: live, original: `repo HEAD:${live.slice(1)}\n`, current: 'server\n' });
+    await run('add', { repository: 'config-ci', paths: [live, '/etc/x'], token });
+    await run('discard', { repository: 'config-ci', paths: ['/etc/x'] });
+    await run('new', { repository: 'config-host', paths: ['/etc/x/'], token });
     assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
         '--initial-config', 'install config-ubuntu', '--initial-config', 'install config-ubuntu',
         '--initial-config', 'install config-ubuntu',
         '--docker', 'install config-ci', 'list',
+        `config-ci add ${live} /etc/x`, 'config-ci discard /etc/x', 'new config-host /etc/x',
     ]);
 });
 
@@ -77,4 +86,9 @@ test('dnconfig rejects unknown setup items, invalid repositories, and invalid to
     await assert.rejects(run('install', { repository: 'config-ubuntu; exit' }), /valid config repository/);
     await assert.rejects(run('list', { token: 'one\ntwo' }), /valid Gitea repository token/);
     await assert.rejects(run('install-defaults'), /repository token to install/);
+    await assert.rejects(run('add', { repository: 'config-ci', paths: [] }), /up to 500 files/);
+    await assert.rejects(run('add', { repository: 'config-ci', paths: ['etc/x'] }), /absolute path/);
+    await assert.rejects(run('discard', { repository: 'config-ci', paths: ['/etc/../x'] }), /dot segments/);
+    await assert.rejects(run('new', { repository: 'config-ci', paths: ['/'] }), /below the root/);
+    await assert.rejects(run('show', { repository: 'config-ci', paths: ['/a', '/b'] }), /one file/);
 });

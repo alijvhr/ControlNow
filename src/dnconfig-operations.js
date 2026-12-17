@@ -1,4 +1,6 @@
 /* Contract: detect dnconfig on the connected host and execute its supported GUI operations. */
+import { filePath } from './file-operations.js';
+
 const findExecutable = 'tool=/usr/local/bin/dnconfig; if [ ! -x "$tool" ]; then tool=$(command -v dnconfig); fi; [ -n "$tool" ] && [ -x "$tool" ]';
 const requireExecutable = `${findExecutable} || { echo 'dnconfig is unavailable on this server.' >&2; exit 127; }`;
 const releaseApi = 'https://git.alijvhr.ir/api/v1/repos/operations/config/releases/latest';
@@ -22,6 +24,8 @@ const privilegedShell = (script) => `if [ "$(id -u)" -eq 0 ]; then exec /bin/sh 
     exec sudo -n -- /bin/sh -c ${quote(script)}`;
 
 export const dnconfigRepository = /^config-[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/;
+/* Actions that reach Gitea and take the repository token. */
+export const dnconfigAuthenticated = ['install-defaults', 'list', 'pull', 'sync', 'install', 'add', 'new'];
 export const dnconfigSetupItems = {
     systemconfiguration: { flag: '--initial-config', label: 'Initial Configuration', timeout: 900000 },
     docker: { flag: '--docker', label: 'Install Docker', timeout: 900000 },
@@ -47,7 +51,7 @@ export async function dnconfigOperation(profile, body, command) {
     }
 
     const { repository, token, item } = body;
-    const authenticated = ['install-defaults', 'list', 'pull', 'sync', 'install'].includes(action);
+    const authenticated = dnconfigAuthenticated.includes(action);
     if (authenticated && token !== undefined &&
         (typeof token !== 'string' || !token || token.length > 512 || /[\0\r\n]/.test(token))) {
         throw invalid('Enter a valid Gitea repository token.');
@@ -75,14 +79,34 @@ export async function dnconfigOperation(profile, body, command) {
         `), timeout);
     }
 
-    if (!['status', 'list', 'pull', 'sync', 'install', 'self-update'].includes(action)) {
+    if (!['status', 'list', 'pull', 'sync', 'install', 'self-update', 'show', 'add', 'discard', 'new'].includes(action)) {
         throw invalid('Unknown dnconfig action.');
     }
-    const usesRepository = action === 'install' || (action === 'sync' && repository !== undefined);
+    const usesPaths = ['show', 'add', 'discard', 'new'].includes(action);
+    const usesRepository = usesPaths || action === 'install' || (action === 'sync' && repository !== undefined);
     if (usesRepository && (typeof repository !== 'string' || !dnconfigRepository.test(repository))) {
         throw invalid('Choose a valid config repository.');
     }
-    const args = usesRepository ? `${action} '${repository}'` : action;
+    let paths = [];
+    if (usesPaths) {
+        if (!Array.isArray(body.paths) || !body.paths.length || body.paths.length > 500) throw invalid('Choose up to 500 files.');
+        paths = body.paths.map(filePath);
+        if (paths.includes('/')) throw invalid('Choose files or folders below the root.');
+    }
+    if (action === 'show') {
+        if (paths.length !== 1) throw invalid('Choose one file to compare.');
+        // Both sides as root: the repository copy at HEAD, and the live file (empty when deleted or newly added).
+        const read = (script) => command(profile, privilegedShell(`${requireExecutable}; ${script}`)).then(({ output }) => output);
+        const [original, current] = await Promise.all([
+            read(`"$tool" '${repository}' show ${quote(`HEAD:${paths[0].slice(1)}`)} 2>/dev/null || true`),
+            read(`if [ -f ${quote(paths[0])} ]; then cat -- ${quote(paths[0])}; fi`),
+        ]);
+        return { path: paths[0], original, current };
+    }
+    const list = paths.map(quote).join(' ');
+    const args = action === 'new' ? `new '${repository}' ${list}`
+        : usesPaths ? `'${repository}' ${action} ${list}`
+            : usesRepository ? `${action} '${repository}'` : action;
     const script = input
         ? privilegedShell(`${requireExecutable}; ${readToken} CONFIG_TOKEN="$repository_token" exec "$tool" ${args}`)
         : `${requireExecutable};
