@@ -643,7 +643,9 @@ const bindTerminal = (instance, getSocket) => {
     instance.attachCustomKeyEventHandler((event) => {
         const key = event.key.toLowerCase();
         // Leave clipboard shortcuts to the browser so xterm receives native copy and paste events.
-        return !(event.ctrlKey && !event.altKey && !event.metaKey && (key === 'c' || key === 'v'));
+        // Ctrl+C copies only a selection; otherwise it must reach the shell as an interrupt.
+        if (!event.ctrlKey || event.altKey || event.metaKey) return true;
+        return !(key === 'v' || (key === 'c' && instance.hasSelection()));
     });
     instance.onData((input) => {
         const socket = getSocket();
