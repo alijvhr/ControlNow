@@ -6,6 +6,7 @@ import { cronOperation } from './cron-operations.js';
 import { nginxLogFiles } from './nginx-log-files.js';
 import { fileOperation } from './file-operations.js';
 import { dnconfigOperation } from './dnconfig-operations.js';
+import { ciOperation } from './ci-operations.js';
 import {
     CONTAINER_FORMAT,
     IMAGE_FORMAT,
@@ -170,6 +171,8 @@ async function dispatch(profile, body, { command, files }) {
     }
     if (action.startsWith('dnconfig.'))
         return dnconfigOperation(profile, body, command);
+    if (action.startsWith('ci.'))
+        return ciOperation(profile, body, command);
     if (action.startsWith('cron.'))
         return cronOperation(profile, body, command);
     if (action.startsWith('systemd.') || action === 'journal.query')

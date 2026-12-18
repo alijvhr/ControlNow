@@ -45,6 +45,7 @@ import { mountCronView } from './views/cron.js';
 import { mountProcessesView } from './views/processes.js';
 import { mountNginxLogs } from './views/nginx-logs.js';
 import { mountDnconfig } from './views/dnconfig.js';
+import { mountCiView } from './views/ci.js';
 import { mountSshKeys, resolveSshKey } from './ssh-keys.js';
 import {
     changeProfile,
@@ -80,6 +81,7 @@ const state = {
     directoryLoaded: false,
     vmDetail: null,
     savedContent: '',
+    ci: false,
 };
 const names = {
     servers: 'Servers',
@@ -91,6 +93,7 @@ const names = {
     vms: 'Machines',
     nginx: 'Nginx',
     dnconfig: 'dnconfig',
+    ci: 'CI webhooks',
     processes: 'Task manager',
     systemd: 'Systemd',
     cron: 'Cron jobs',
@@ -101,7 +104,7 @@ const names = {
 const pageIcons = {
     host: 'gauge', servers: 'server', docker: 'container', compose: 'layers', terminal: 'square-terminal',
     files: 'folder', vms: 'monitor', nginx: 'globe', firewall: 'shield', prefs: 'settings',
-    processes: 'cpu', systemd: 'list-checks', cron: 'clock', journal: 'scroll-text', dnconfig: 'settings-2',
+    processes: 'cpu', systemd: 'list-checks', cron: 'clock', journal: 'scroll-text', dnconfig: 'settings-2', ci: 'webhook',
 };
 const inventories = {
     compose: 'compose.list',
@@ -111,6 +114,7 @@ const inventories = {
 const connected = () => Boolean(state.active && state.socket?.ready);
 const visibleView = (view) =>
     !(panelMode && view === 'servers') &&
+    (view !== 'ci' || state.ci) &&
     (['servers', 'prefs'].includes(view) || connected());
 const selectedProfile = () =>
     state.panelProfile ?? resolveSshKey(state.profiles.find((profile) => profile.id === state.active), state.sshKeys);
@@ -591,6 +595,7 @@ const clearHost = (message = '', retainShell = false) => {
     state.pendingView = null;
     resetNginx();
     Object.values(views).forEach((view) => view.reset?.());
+    state.ci = false;
     Object.keys(inventories).forEach((view) => {
         const screen = $(`[data-screen="${view}"]`);
         $('[data-resource-list]', screen).replaceChildren();
@@ -1187,6 +1192,11 @@ const loadInventory = async (view, background = false) => {
 const refreshInventories = () => {
     Object.keys(inventories).forEach((view) => loadInventory(view, true));
     views.dnconfig?.detect();
+    views.ci?.detect().then((found) => {
+        if (found === state.ci) return;
+        state.ci = found;
+        renderConnection();
+    });
 };
 const showOutput = (title, text, { subtitle, kind = 'full', size = '' } = {}) =>
     ui.openSheet({
@@ -2327,6 +2337,7 @@ if (native) mountBiometricLock(toast);
 if (native) onBackButtonPress(() => { if (!goBack()) exit(0); }).catch(() => {});
 views.host = mountHostView($('[data-view-root="host"]'), ctx);
 views.dnconfig = mountDnconfig($('[data-view-root="dnconfig"]'), ctx);
+views.ci = mountCiView($('[data-view-root="ci"]'), ctx);
 views.docker = mountDockerView($('[data-view-root="docker"]'), ctx);
 views.processes = mountProcessesView($('[data-view-root="processes"]'), ctx);
 views.systemd = mountSystemdView($('[data-view-root="systemd"]'), ctx);
