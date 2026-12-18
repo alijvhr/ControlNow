@@ -755,14 +755,15 @@ pub async fn terminal_channel(
         channel
             .exec(
                 true,
-                format!("exec tmux -u attach-session -t {}", quote(id)),
+                // Mouse mode lets wheel and touch scrolling enter tmux copy mode.
+                format!("exec tmux -u attach-session -t {id} \\; set-option -t {id} mouse on", id = quote(id)),
             )
             .await
             .map_err(error)?;
     } else if profile.persistent && !independent {
         let id = Uuid::parse_str(&profile.id).map_err(|_| "Invalid profile ID.")?;
         channel
-            .exec(true, format!("tmux new-session -A -s controlnow-{id}"))
+            .exec(true, format!("tmux new-session -A -s controlnow-{id} \\; set-option mouse on"))
             .await
             .map_err(error)?;
     } else {

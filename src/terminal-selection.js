@@ -1,14 +1,14 @@
-/* Contract: allow touch users to select terminal output by holding and dragging. */
+/* Contract: touch users select terminal output by holding and dragging, and drag to scroll full-screen apps. */
 export const bindTouchSelection = (terminal, element) => {
     let timer;
     let start;
     let anchor;
+    let lastY;
     let selecting = false;
+    const screen = () => element.querySelector('.xterm-screen');
     const point = (touch) => {
-        const screen = element.querySelector('.xterm-screen');
-        if (!screen) return null;
-        const rect = screen.getBoundingClientRect();
-        if (!rect.width || !rect.height) return null;
+        const rect = screen()?.getBoundingClientRect();
+        if (!rect?.width || !rect.height) return null;
         const column = Math.max(0, Math.min(terminal.cols - 1, Math.floor((touch.clientX - rect.left) * terminal.cols / rect.width)));
         const row = Math.max(0, Math.min(terminal.rows - 1, Math.floor((touch.clientY - rect.top) * terminal.rows / rect.height)));
         return (terminal.buffer.active.viewportY + row) * terminal.cols + column;
@@ -18,55 +18,74 @@ export const bindTouchSelection = (terminal, element) => {
         const last = Math.max(anchor, end);
         terminal.select(first % terminal.cols, Math.floor(first / terminal.cols), last - first + 1);
     };
-    const onStart = (event) => {
+    const begin = () => {
         clearTimeout(timer);
-        selecting = false;
-        start = null;
-        if (event.pointerType !== 'touch' || !event.isPrimary) return;
-        start = event;
-        anchor = point(event);
-        if (anchor == null) return;
-        timer = setTimeout(() => {
-            selecting = true;
-            select(anchor);
-        }, 500);
+        selecting = true;
+        select(anchor);
     };
-    const onMove = (event) => {
-        if (event.pointerId !== start?.pointerId) return;
-        if (selecting) {
-            const end = point(event);
-            if (end != null) select(end);
-        } else if (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 10) {
-            clearTimeout(timer);
-        }
-    };
-    const onEnd = (event) => {
-        if (event.pointerId !== start?.pointerId) return;
-        clearTimeout(timer);
-        start = null;
-        if (event.type === 'pointercancel') selecting = false;
-    };
-    const stopTouchDefault = (event) => {
-        if (!selecting) return;
+    const stop = (event) => {
         event.preventDefault();
         event.stopPropagation();
     };
-    // xterm handles touch scrolling. Suppress that handler only during a selection gesture.
-    element.addEventListener('pointerdown', onStart);
-    element.addEventListener('pointermove', onMove);
-    element.addEventListener('pointerup', onEnd);
-    element.addEventListener('pointercancel', onEnd);
-    element.addEventListener('touchmove', stopTouchDefault, { capture: true, passive: false });
-    element.addEventListener('touchend', stopTouchDefault, { capture: true, passive: false });
-    element.addEventListener('contextmenu', stopTouchDefault, true);
+    // Full-screen apps such as tmux have no scrollback; replay the drag as wheel steps xterm forwards to them.
+    const scroll = (touch) => {
+        const target = screen();
+        const rowHeight = target?.getBoundingClientRect().height / terminal.rows;
+        if (!rowHeight) return;
+        const rows = Math.trunc((lastY - touch.clientY) / rowHeight);
+        lastY -= rows * rowHeight;
+        for (let i = 0; i < Math.abs(rows); i++) {
+            target.dispatchEvent(new WheelEvent('wheel', {
+                deltaY: Math.sign(rows), deltaMode: 1, clientX: touch.clientX, clientY: touch.clientY,
+                bubbles: true, cancelable: true,
+            }));
+        }
+    };
+    const onStart = (event) => {
+        clearTimeout(timer);
+        selecting = false;
+        start = event.touches.length === 1 ? event.touches[0] : null;
+        if (!start) return;
+        lastY = start.clientY;
+        anchor = point(start);
+        if (anchor != null) timer = setTimeout(begin, 400);
+    };
+    const onMove = (event) => {
+        if (!start) return;
+        const touch = event.touches[0];
+        if (selecting) {
+            stop(event);
+            const end = point(touch);
+            if (end != null) select(end);
+            return;
+        }
+        if (Math.hypot(touch.clientX - start.clientX, touch.clientY - start.clientY) > 10) clearTimeout(timer);
+        if (terminal.buffer.active.type !== 'alternate') return;
+        stop(event);
+        scroll(touch);
+    };
+    const onEnd = (event) => {
+        clearTimeout(timer);
+        start = null;
+        // Stop the emulated mouse events that would clear the new selection.
+        if (selecting) stop(event);
+    };
+    const onContextMenu = (event) => {
+        if (!start && !selecting) return;
+        // Android's long press fires before our timer; take it over instead of the native menu.
+        stop(event);
+        if (!selecting && anchor != null) begin();
+    };
+    const listeners = [
+        ['touchstart', onStart],
+        ['touchmove', onMove],
+        ['touchend', onEnd],
+        ['touchcancel', onEnd],
+        ['contextmenu', onContextMenu],
+    ];
+    listeners.forEach(([name, listener]) => element.addEventListener(name, listener, { capture: true, passive: false }));
     return () => {
         clearTimeout(timer);
-        element.removeEventListener('pointerdown', onStart);
-        element.removeEventListener('pointermove', onMove);
-        element.removeEventListener('pointerup', onEnd);
-        element.removeEventListener('pointercancel', onEnd);
-        element.removeEventListener('touchmove', stopTouchDefault, true);
-        element.removeEventListener('touchend', stopTouchDefault, true);
-        element.removeEventListener('contextmenu', stopTouchDefault, true);
+        listeners.forEach(([name, listener]) => element.removeEventListener(name, listener, { capture: true }));
     };
 };
