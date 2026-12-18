@@ -431,7 +431,8 @@ const pageSetups = {
         refreshAction(),
         btn('circle-check', 'Test config', { 'data-page-act': 'nginx-test' }),
         btn('rotate-cw', 'Reload', { 'data-page-act': 'nginx-reload' }),
-        btn('lock', 'Set up SSL', { 'data-page-act': 'nginx-ssl' }, 'pri'),
+        btn('lock', 'Set up SSL', { 'data-page-act': 'nginx-ssl' }),
+        btn('plus', 'New site', { 'data-page-act': 'nginx-new' }, 'pri'),
     ]),
     cron: () => {
         setPageActions([refreshAction(), btn('plus', 'Add job', { 'data-page-act': 'cron-add' }, 'pri')]);
@@ -1568,6 +1569,43 @@ const openSslSheet = () => {
         },
     });
 };
+const openNewSiteSheet = () => {
+    if (!connected()) return;
+    const socket = state.socket;
+    const kind = el('select', { class: 'in', name: 'kind' },
+        el('option', { value: 'proxy', text: 'Reverse proxy' }), el('option', { value: 'static', text: 'Static files' }));
+    const target = field('Upstream URL', { name: 'target', placeholder: 'http://127.0.0.1:3000' });
+    const body = el('div', { class: 'form-col' },
+        field('Site name', { name: 'name', placeholder: 'example' }),
+        field('Domains (space separated)', { name: 'domains', placeholder: 'example.com www.example.com' }),
+        el('label', { class: 'fld' }, el('span', { text: 'Type' }), kind),
+        target);
+    kind.addEventListener('change', () => {
+        const proxy = kind.value === 'proxy';
+        target.querySelector('span').textContent = proxy ? 'Upstream URL' : 'Root folder';
+        target.querySelector('input').placeholder = proxy ? 'http://127.0.0.1:3000' : '/var/www/example';
+    });
+    openForm({
+        title: 'New Nginx site',
+        icon: 'globe',
+        body,
+        label: 'Create and enable',
+        onSubmit: async () => {
+            const args = Object.fromEntries([...body.querySelectorAll('[name]')].map((input) => [input.name, input.value.trim()]));
+            const { name, path } = await operate(selectedProfile(), { action: 'nginx.create', ...args }, { label: `Create ${args.name}` });
+            try {
+                await operate(selectedProfile(), { action: 'nginx.enable', name }, { label: `Enable ${name}` });
+                toast(`Created and enabled ${name}.`);
+            } catch (error) {
+                // The file stays in sites-available; open it so the reported error can be fixed.
+                toast(`Created ${name}, but enabling failed: ${error.message ?? String(error)}`);
+                if (state.socket === socket) editFile('files.read', path, $('[data-page-actions]'));
+            } finally {
+                if (state.socket === socket && state.view === 'nginx') loadNginx();
+            }
+        },
+    });
+};
 const openRuleSheet = () => {
     if (!connected()) return;
     const select = (label, name, values) =>
@@ -1843,6 +1881,7 @@ const pageActs = {
     'nginx-test': () => nginxRun('nginx.test', 'Configuration test'),
     'nginx-reload': () => nginxRun('nginx.reload', 'Reload Nginx'),
     'nginx-ssl': openSslSheet,
+    'nginx-new': openNewSiteSheet,
     'firewall-add': openRuleSheet,
     'cron-add': () => views.cron.openAdd(),
 };

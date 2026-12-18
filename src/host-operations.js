@@ -7,6 +7,7 @@ import { nginxLogFiles } from './nginx-log-files.js';
 import { fileOperation } from './file-operations.js';
 import { dnconfigOperation } from './dnconfig-operations.js';
 import { ciOperation } from './ci-operations.js';
+import { nginxSiteConfig, nginxSiteName } from './nginx-site.js';
 import {
     CONTAINER_FORMAT,
     IMAGE_FORMAT,
@@ -439,6 +440,14 @@ async function dispatch(profile, body, { command, files }) {
         const key = quote(`/etc/ssl/${site}/privkey.pem`);
         const script = `set -eu; umask 077; exec 9</etc/ssl; flock -x 9; ssl generate ${quote(site)} ${quote(domain)}; cert_key=$(openssl x509 -in ${cert} -pubkey -noout); file_key=$(openssl pkey -in ${key} -pubout); [ "$cert_key" = "$file_key" ] || { echo 'Certificate and private key do not match' >&2; exit 1; }; openssl x509 -in ${cert} -enddate -noout`;
         return command(profile, script, 120000);
+    }
+    if (action === 'nginx.create') {
+        // Written disabled; the caller enables it so nginx -t and rollback stay in one place.
+        const site = nginxSiteName(body.name);
+        const config = nginxSiteConfig(body);
+        const script = `set -eu; umask 022; exec 9</etc/nginx; flock -x 9; for f in /etc/nginx/sites-available/${site} /etc/nginx/sites-available/${site}.conf /etc/nginx/sites-enabled/${site} /etc/nginx/sites-enabled/${site}.conf; do [ ! -e "$f" ] && [ ! -L "$f" ] || { echo "Site ${site} already exists" >&2; exit 1; }; done; mkdir -p /etc/nginx/sites-available; set -C; cat > /etc/nginx/sites-available/${site}.conf`;
+        await command(profile, script, 60000, config);
+        return { name: `${site}.conf`, path: `/etc/nginx/sites-available/${site}.conf` };
     }
     if (action === 'nginx.enable' || action === 'nginx.disable') {
         const site = name(body.name);
