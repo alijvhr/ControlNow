@@ -17,7 +17,7 @@ test('dnconfig installs the released tool and defaults directly, then reuses the
     writeFileSync(fixture, `#!/bin/sh
 case "$1" in
     --help) printf '%s\\n' ' --initial-config --docker --nginx';;
-    install|list|new|config-ci)
+    install|list|new|sync|config-ci)
         [ "$2" = show ] && { printf 'repo %s\n' "$3"; exit 0; };
         [ "$2" = discard ] || [ "$CONFIG_TOKEN" = "$FIXTURE_TOKEN" ] || exit 23;
         printf '%s\\n' "$*" >> "$FIXTURE_LOG";
@@ -71,11 +71,14 @@ esac
     await run('add', { repository: 'config-ci', paths: [live, '/etc/x'], token });
     await run('discard', { repository: 'config-ci', paths: ['/etc/x'] });
     await run('new', { repository: 'config-host', paths: ['/etc/x/'], token });
+    await run('reset', { repository: 'config-ci', paths: ['/etc/x'], token });
+    await run('reset', { repository: 'config-ci', paths: [], token });
     assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
         '--initial-config', 'install config-ubuntu', '--initial-config', 'install config-ubuntu',
         '--initial-config', 'install config-ubuntu',
         '--docker', 'install config-ci', 'list',
         `config-ci add ${live} /etc/x`, 'config-ci discard /etc/x', 'new config-host /etc/x',
+        'config-ci discard /etc/x', 'sync config-ci', 'sync config-ci',
     ]);
 });
 
@@ -90,5 +93,7 @@ test('dnconfig rejects unknown setup items, invalid repositories, and invalid to
     await assert.rejects(run('add', { repository: 'config-ci', paths: ['etc/x'] }), /absolute path/);
     await assert.rejects(run('discard', { repository: 'config-ci', paths: ['/etc/../x'] }), /dot segments/);
     await assert.rejects(run('new', { repository: 'config-ci', paths: ['/'] }), /below the root/);
+    await assert.rejects(run('reset', { repository: 'config-ci; exit' }), /valid config repository/);
+    await assert.rejects(run('reset', { repository: 'config-ci', paths: ['etc/x'] }), /absolute path/);
     await assert.rejects(run('show', { repository: 'config-ci', paths: ['/a', '/b'] }), /one file/);
 });

@@ -25,7 +25,7 @@ const privilegedShell = (script) => `if [ "$(id -u)" -eq 0 ]; then exec /bin/sh 
 
 export const dnconfigRepository = /^config-[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/;
 /* Actions that reach Gitea and take the repository token. */
-export const dnconfigAuthenticated = ['install-defaults', 'list', 'pull', 'sync', 'install', 'add', 'new'];
+export const dnconfigAuthenticated = ['install-defaults', 'list', 'pull', 'sync', 'install', 'add', 'new', 'reset'];
 export const dnconfigSetupItems = {
     systemconfiguration: { flag: '--initial-config', label: 'Initial Configuration', timeout: 900000 },
     docker: { flag: '--docker', label: 'Install Docker', timeout: 900000 },
@@ -79,11 +79,12 @@ export async function dnconfigOperation(profile, body, command) {
         `), timeout);
     }
 
-    if (!['status', 'list', 'pull', 'sync', 'install', 'self-update', 'show', 'add', 'discard', 'new'].includes(action)) {
+    if (!['status', 'list', 'pull', 'sync', 'install', 'self-update', 'show', 'add', 'discard', 'new', 'reset'].includes(action)) {
         throw invalid('Unknown dnconfig action.');
     }
-    const usesPaths = ['show', 'add', 'discard', 'new'].includes(action);
-    const usesRepository = usesPaths || action === 'install' || (action === 'sync' && repository !== undefined);
+    // reset: discard the given changed paths (none when the repository is clean), then sync to take Gitea's files.
+    const usesPaths = ['show', 'add', 'discard', 'new'].includes(action) || (action === 'reset' && body.paths?.length > 0);
+    const usesRepository = usesPaths || ['install', 'reset'].includes(action) || (action === 'sync' && repository !== undefined);
     if (usesRepository && (typeof repository !== 'string' || !dnconfigRepository.test(repository))) {
         throw invalid('Choose a valid config repository.');
     }
@@ -104,6 +105,11 @@ export async function dnconfigOperation(profile, body, command) {
         return { path: paths[0], original, current };
     }
     const list = paths.map(quote).join(' ');
+    if (action === 'reset') {
+        const discard = paths.length ? `"$tool" '${repository}' discard ${list} && ` : '';
+        return command(profile, privilegedShell(`${requireExecutable}; ${input ? `${readToken} export CONFIG_TOKEN="$repository_token";` : ''}
+            ${discard}exec "$tool" sync '${repository}'`), 120000, input);
+    }
     const args = action === 'new' ? `new '${repository}' ${list}`
         : usesPaths ? `'${repository}' ${action} ${list}`
             : usesRepository ? `${action} '${repository}'` : action;

@@ -14,6 +14,8 @@ const parentPath = (path) => path.slice(0, path.lastIndexOf('/')) || '/';
 // `git status -s` letters, worktree side first: what happened to the file on this server.
 const STATES = { M: ['warn', 'Modified'], D: ['bad', 'Deleted'], A: ['info', 'Added'], R: ['info', 'Renamed'], T: ['warn', 'Type changed'], U: ['bad', 'Conflict'] };
 const fileState = (code) => STATES[code[1].trim() || code[0]] ?? ['', code.trim()];
+// Quoted (special characters) and renamed entries are listed but need the terminal.
+const plainPath = (line) => (line.slice(3).startsWith('"') || line.includes(' -> ') ? null : `/${line.slice(3)}`);
 
 export function mountDnconfig(root, ctx) {
     const changed = el('div');
@@ -82,9 +84,8 @@ export function mountDnconfig(root, ctx) {
 
     // A `git status -s` line: two status letters, a space, then the path relative to /.
     function fileRow(repository, line) {
-        const path = `/${line.slice(3)}`;
-        // Quoted (special characters) and renamed entries are listed but need the terminal.
-        const plain = !line.slice(3).startsWith('"') && !line.includes(' -> ');
+        const path = plainPath(line);
+        const plain = path !== null;
         const tools = plain ? [
             ['file-diff', 'Compare', () => compare(repository, path)],
             ['upload', 'Push to Gitea', () => run('add', repository, [path])],
@@ -97,6 +98,20 @@ export function mountDnconfig(root, ctx) {
         const [tone, label] = fileState(line.slice(0, 2));
         return el('div', { class: 'dn-file dn-changed' }, pill(tone, label),
             el('span', { class: 'mono grow', text: plain ? path : line.slice(3) }), el('div', { class: 'dn-tools' }, ...tools));
+    }
+
+    // Sync all = two-way; Push all = this server's changes win; Pull all = Gitea's files win.
+    function repoTools(repository, files) {
+        const paths = files.map(plainPath).filter(Boolean);
+        return [
+            ['refresh-cw', 'Sync all', `Commit and push every change in ${repository}, taking Gitea's changes`, () => run('sync', repository), false],
+            ['upload', 'Push all', `Push every changed file in ${repository} to Gitea`, () => run('add', repository, paths), !paths.length],
+            ['download', 'Pull all', `Discard this server's changes in ${repository} and take Gitea's files`, () => run('reset', repository, paths), false],
+        ].map(([name, text, title, onClick, disabled]) => {
+            const button = btn(name, text, { disabled: busy || disabled, title, 'aria-label': `${text}: ${repository}` });
+            button.addEventListener('click', onClick);
+            return button;
+        });
     }
 
     async function compare(repository, path) {
@@ -223,17 +238,16 @@ export function mountDnconfig(root, ctx) {
         setupButtons.forEach((button) => { button.disabled = busy; });
         loadCatalog.disabled = busy;
         changed.replaceChildren(...[...changes].filter(([, { files }]) => files.length).map(([repository, { files }]) => {
-            const sync = btn('refresh-cw', 'Sync all', { disabled: busy, title: `Commit and push every change in ${repository}`, 'aria-label': `Sync ${repository}` });
-            sync.addEventListener('click', () => run('sync', repository));
             return el('div', { class: 'dn-group' },
-                el('div', { class: 'dn-file' }, el('b', { class: 'grow', text: repository }), sync),
+                el('div', { class: 'dn-file' }, el('b', { class: 'grow', text: repository }), el('div', { class: 'dn-tools' }, ...repoTools(repository, files))),
                 files.map((line) => fileRow(repository, line)));
         }));
         if (!changed.children.length) changed.append(empty('check', 'Every file matches its repository.'));
         installed.replaceChildren(...[...changes].map(([repository, { revision, files }]) => row(
             el('span', { class: 'mono', text: repository }),
             el('small', { text: revision ? `Revision ${revision}` : 'Revision unavailable' }),
-            pill(files.length ? 'warn' : 'ok', files.length ? `${files.length} changed` : 'Clean'))));
+            el('div', { class: 'dn-tools' }, pill(files.length ? 'warn' : 'ok', files.length ? `${files.length} changed` : 'Clean'),
+                ...repoTools(repository, files)))));
         if (!installed.children.length && !busy) installed.append(empty('package', 'No installed repositories.'));
         available.replaceChildren(...repositories.filter((repo) => !changes.has(repo)).map((repository) => {
             const install = btn('plus', 'Install', { disabled: busy, 'aria-label': `Install ${repository}` });
@@ -281,6 +295,7 @@ export function mountDnconfig(root, ctx) {
             'self-update': ['Update dnconfig?', 'dnconfig replaces its installed executable with the latest release.'],
             add: [`Push ${paths?.length === 1 ? paths[0] : `${paths?.length} paths`} to ${repository}?`,
                 'dnconfig commits only these paths, takes Gitea\'s changes, pushes and reloads affected services. Never add secrets.'],
+            reset: [`Pull ${repository} from Gitea?`, `${paths?.length ? `This discards ${paths.length} changed file${paths.length === 1 ? '' : 's'} on this server, then takes` : 'dnconfig takes'} Gitea's files and reloads affected services.`],
             discard: [`Discard local changes to ${paths?.[0]}?`, 'The repository version replaces the file on this server and affected services reload.'],
             new: [`Create ${repository}?`, 'dnconfig creates a private Gitea repository from the selected paths, installs it here and pushes. The token needs write:repository and write:user.'],
         }[action];
