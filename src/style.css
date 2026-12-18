@@ -18,28 +18,28 @@
     --bad: #d42626;
     --violet: #7c3aed;
     --cyan: #0e7490;
-    --term: #11151e;
-    --term-ink: #dbe3f4;
-    --term-cursor: #a4c7ff;
-    --term-selection: #32486b;
-    --term-scroll-thumb: #3a465c;
-    --term-scroll-hover: #52617b;
-    --term-black: #242d3e;
-    --term-red: #ed8796;
-    --term-green: #a6da95;
-    --term-yellow: #eed49f;
-    --term-blue: #8aadf4;
-    --term-magenta: #c6a0f6;
-    --term-cyan: #7dc4e4;
-    --term-white: #cad3f5;
-    --term-bright-black: #7885a1;
-    --term-bright-red: #ffa7b5;
-    --term-bright-green: #bbf4ab;
-    --term-bright-yellow: #ffe4ab;
-    --term-bright-blue: #a5c5ff;
-    --term-bright-magenta: #ddbdff;
-    --term-bright-cyan: #9ce4f9;
-    --term-bright-white: #f0f4ff;
+    --term: #1a1e26;
+    --term-ink: #c9d1dd;
+    --term-cursor: #8fb3e6;
+    --term-selection: #34405a;
+    --term-scroll-thumb: #3a4252;
+    --term-scroll-hover: #4e5869;
+    --term-black: #2b313c;
+    --term-red: #df8e93;
+    --term-green: #9ecb92;
+    --term-yellow: #e2c58f;
+    --term-blue: #88a9df;
+    --term-magenta: #bf9ed6;
+    --term-cyan: #82c0c8;
+    --term-white: #c2c9d4;
+    --term-bright-black: #6c7689;
+    --term-bright-red: #e9a3a7;
+    --term-bright-green: #b3d8a6;
+    --term-bright-yellow: #ebd3a5;
+    --term-bright-blue: #a1bde9;
+    --term-bright-magenta: #cfb3e2;
+    --term-bright-cyan: #9dd0d6;
+    --term-bright-white: #e3e7ee;
     --scrim: rgba(15, 20, 35, 0.42);
     --shadow: 0 24px 60px -28px rgba(20, 30, 60, 0.45);
     --sans: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -1561,7 +1561,7 @@ p.empty {
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 6px 8px;
+    padding: 2px 4px;
     background: color-mix(in oklab, var(--term), var(--term-ink) 8%);
     border-block-end: 1px solid color-mix(in oklab, var(--term), var(--term-ink) 14%);
 }
@@ -1588,7 +1588,6 @@ p.empty {
     border-color: color-mix(in oklab, var(--term), var(--term-ink) 25%);
     color: var(--term-ink);
 }
-.terminal-tabbar,
 .terminal-tabs,
 .terminal-tab {
     display: flex;
@@ -1596,13 +1595,11 @@ p.empty {
     min-inline-size: 0;
     flex: none;
 }
-.terminal-tabbar {
-    padding-inline: 6px;
-    border-block-end: 1px solid color-mix(in oklab, var(--term), var(--term-ink) 14%);
-}
 .terminal-tabs {
     flex: 1;
+    align-self: stretch;
     overflow-x: auto;
+    scrollbar-width: none;
 }
 .terminal-tab {
     max-inline-size: 14rem;
@@ -1669,24 +1666,10 @@ p.empty {
     flex-wrap: wrap;
     gap: 6px;
 }
-.tlabel {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding-inline: 6px;
-    font: 11px var(--mono);
-    letter-spacing: 0.08em;
-    min-inline-size: 0;
-}
-.tlabel > span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
 .terminal {
     flex: 1;
     min-block-size: 0;
-    padding: 8px;
+    padding: 6px;
 }
 .terminal-surface {
     block-size: 100%;
@@ -1695,6 +1678,7 @@ p.empty {
 }
 .terminal-surface .xterm {
     touch-action: pinch-zoom;
+    -webkit-touch-callout: none;
 }
 .term .xterm-viewport {
     scrollbar-color: var(--term-scroll-thumb) var(--term);
@@ -1713,30 +1697,46 @@ p.empty {
 .term .xterm-viewport::-webkit-scrollbar-thumb:hover {
     background: var(--term-scroll-hover);
 }
+/* The extra key row is for touch keyboards only. */
 .xkeys {
-    display: flex;
+    display: none;
     flex: none;
-    gap: 6px;
+    gap: 2px;
     overflow-x: auto;
-    padding: 8px;
+    padding: 2px 4px;
     background: color-mix(in oklab, var(--term), var(--term-ink) 8%);
     border-block-start: 1px solid color-mix(in oklab, var(--term), var(--term-ink) 14%);
     scrollbar-width: none;
 }
 .xkeys button {
+    display: inline-grid;
+    place-items: center;
     flex: none;
-    min-inline-size: 42px;
-    block-size: 34px;
-    padding: 0 10px;
+    min-inline-size: 40px;
+    block-size: 38px;
+    padding: 0 8px;
     border-radius: 8px;
+    color: var(--term-green);
+    font: 600 14px var(--mono);
+}
+.xkeys button:active {
     background: color-mix(in oklab, var(--term), var(--term-ink) 14%);
-    color: var(--term-ink);
-    font: 12px var(--mono);
-    text-align: center;
+}
+.xkeys button svg {
+    inline-size: 20px;
+    block-size: 20px;
 }
 .xkeys button[aria-pressed='true'] {
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--term-green);
+    color: var(--term);
+}
+@media (hover: none) and (pointer: coarse) {
+    .xkeys {
+        display: flex;
+    }
+    .term-tb .xdesk {
+        display: none;
+    }
 }
 
 /* ---------- files ---------- */
@@ -2342,11 +2342,8 @@ a.btn {
         border: 0;
         border-radius: 0;
     }
-    .xkeys {
-        display: flex;
-    }
-    .term-tb .ib {
-        block-size: 44px;
+    .terminal {
+        padding: 2px 4px;
     }
     .fbar .tbb {
         display: none;

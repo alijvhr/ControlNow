@@ -538,7 +538,6 @@ const renderTerminalTabs = () => {
             ...(index ? [ib('x', `Close ${socket.title}`, { 'data-terminal-close': index })] : []),
         ),
     ));
-    $('[data-terminal-label]').textContent = active?.title ?? 'TERMINAL · DISCONNECTED';
     $('[data-panel-restart-shell]').hidden = !active?.restartShell || active.starting || active.shellReady;
 };
 const activateTerminal = (socket, focus = true) => {
@@ -887,7 +886,6 @@ const connect = async () => {
     if (!profile) return toast('Select a server first.');
     if (profile.missingKey) return toast('The saved SSH key is unavailable. Choose an available key in server settings.');
     if (state.socket) return;
-    const label = $('[data-terminal-label]');
     const showWorkspace = (socket) => {
         renderTerminalTabs();
         state.connectionMessage = `Connected to ${profile.name}.`;
@@ -965,7 +963,6 @@ const connect = async () => {
         return;
     }
     state.connectionMessage = `Connecting to ${profile.name}…`;
-    label.textContent = 'TERMINAL · CONNECTING';
     render();
     try {
         if (!profile.fingerprint) {
