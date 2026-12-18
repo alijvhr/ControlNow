@@ -1353,6 +1353,8 @@ const fileExplorer = mountFileExplorer($('[data-file-explorer]'), {
     },
     renderManager: renderFileEntries,
     openFile: (path, button, action = 'files.preview') => editFile(action, path, button),
+    canAddToConfig: () => views.dnconfig?.canAdd(),
+    addToConfig: (path) => views.dnconfig.addPaths([path]),
     destinationForm: ({ label, icon, path, name, directory, run }) => {
         const rename = label === 'Rename';
         const body = el('div', { class: 'form-col' }, field(rename ? 'New name' : 'Destination path', {
@@ -1718,6 +1720,7 @@ const editFile = async (action, path, button) => {
             state.fileHost = state.active;
             $('[data-file-name]').textContent = state.filePath;
             $('[data-file-editor-download]').hidden = false;
+            $('[data-file-config]').hidden = !views.dnconfig?.canAdd();
             const preview = $('[data-file-preview]');
             const editButton = $('[data-file-edit]');
             preview.hidden = !previewing;
@@ -2124,6 +2127,7 @@ document.addEventListener('click', async (event) => {
     else if (resource)
         runResourceAction(resource.view, resource.operation, resource.item);
     if (button.matches('[data-operation="files.write"]')) editFile('files.write', state.filePath, button);
+    if (button.matches('[data-file-config]')) views.dnconfig.addPaths([state.filePath]);
     if (button.matches('[data-file-edit]') && state.filePreview?.editable) editFile('files.read', state.filePath, button);
     if (button.matches('[data-file-path-edit]')) setPathEditing($('[data-file-path-form]').hidden);
     if (button.matches('[data-file-refresh]')) browseDirectory(state.directory, { fresh: true });

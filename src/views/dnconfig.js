@@ -112,7 +112,7 @@ export function mountDnconfig(root, ctx) {
         refresh.addEventListener('click', () => run('status'));
         pull.addEventListener('click', () => run('pull'));
         sync.addEventListener('click', () => run('sync'));
-        add.addEventListener('click', openPicker);
+        add.addEventListener('click', () => openPicker());
         update.addEventListener('click', () => run('self-update'));
         ctx.setPageActions([refresh, pull, sync, add, update]);
     }
@@ -174,9 +174,9 @@ export function mountDnconfig(root, ctx) {
         });
     }
 
-    function openPicker() {
+    function openPicker(initial = []) {
         if (busy || !ctx.isConnected()) return;
-        const selected = new Set();
+        const selected = new Set(initial);
         const list = el('div', { class: 'dn-pick' });
         const where = el('input', { class: 'in mono grow', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Folder' });
         const up = ib('arrow-up', 'Parent folder');
@@ -255,7 +255,7 @@ export function mountDnconfig(root, ctx) {
             browse(where.value.trim());
         });
         paint();
-        browse('/etc');
+        browse(initial.length ? parentPath(initial[0]) : '/etc');
     }
 
     function render() {
@@ -369,6 +369,8 @@ export function mountDnconfig(root, ctx) {
                     if (!repositories.length) status.textContent = 'No available repositories found.';
                 } else {
                     output.textContent = result.output.trim() || 'Command completed.';
+                    // Started from the file manager or editor: this page is not on screen.
+                    if (root.hidden) ctx.ui.toast(`dnconfig ${action} complete.`);
                     outputBox.hidden = false;
                     outputBox.open = true;
                     if (action !== 'install-defaults') {
@@ -380,6 +382,7 @@ export function mountDnconfig(root, ctx) {
             if (request === scope && status.textContent === 'Running dnconfig…') status.textContent = '';
         } catch (error) {
             if (request === scope) status.textContent = error.message ?? String(error);
+            if (request === scope && root.hidden) ctx.ui.toast(status.textContent);
         } finally {
             if (request === scope && action === 'install-defaults') {
                 try {
@@ -404,6 +407,23 @@ export function mountDnconfig(root, ctx) {
     loadCatalog.addEventListener('click', () => run('list'));
 
     return {
+        canAdd: () => detected && !busy && !checking,
+        /* "Add to config" from the file manager and editor: the picker with these paths ticked. */
+        async addPaths(paths) {
+            if (!detected || busy || checking || !ctx.isConnected()) return;
+            const request = scope;
+            if (!changes.size) {
+                try {
+                    const next = await readStatus();
+                    if (request !== scope) return;
+                    changes = next;
+                } catch (error) {
+                    ctx.ui.toast(error.message ?? String(error));
+                    return;
+                }
+            }
+            openPicker(paths);
+        },
         async detect() {
             if (detected || checking || busy || !ctx.isConnected()) return;
             const request = scope;

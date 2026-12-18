@@ -51,7 +51,7 @@ export function directoryCache(request) {
     };
 }
 
-export function mountFileExplorer(root, { request, panel, currentDirectory, refreshManager, renderManager, openFile, destinationForm, onClose }) {
+export function mountFileExplorer(root, { request, panel, currentDirectory, refreshManager, renderManager, openFile, destinationForm, onClose, canAddToConfig, addToConfig }) {
     const manager = root.previousElementSibling;
     const cache = directoryCache(request);
     const sizes = new Map();
@@ -148,6 +148,7 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
             ...(button.dataset.explorerEntryType === 'file' ? [
                 { label: 'Edit text', icon: 'pencil', onSelect: () => openFile(path, button, 'files.read') },
             ] : []),
+            ...(canAddToConfig?.() ? [{ label: 'Add to config', icon: 'file-plus', onSelect: () => addToConfig(path) }] : []),
             ...[['Rename', 'pencil'], ['Move', 'arrow-right'], ['Copy', 'copy']].map(([label, icon]) => ({
                 label, icon,
                 onSelect: () => destinationForm({ label, icon, path, name, directory, run: (destination) => run(label.toLowerCase(), destination) }),
