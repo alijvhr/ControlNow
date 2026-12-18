@@ -39,6 +39,27 @@ const vaultKey = () => key ??= (async () => {
     return await storage('readonly', (store) => store.get('key'));
 })();
 
+// Secrets kept elsewhere (dnconfig tokens on hosts) are sealed with this device's vault key: only this device opens them.
+const base64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+export async function sealText(text) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await vaultKey(), new TextEncoder().encode(text));
+    return `${base64(iv)}.${base64(data)}`;
+}
+export async function openText(sealed) {
+    const [iv, data] = sealed.split('.');
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(iv) }, await vaultKey(), bytes(data)));
+}
+let device;
+export const deviceId = () => device ??= (async () => {
+    const existing = await storage('readonly', (store) => store.get('device'));
+    if (existing) return existing;
+    const id = crypto.randomUUID();
+    await storage('readwrite', (store) => store.put(id, 'device'));
+    return id;
+})();
+
 let settings;
 let syncSession;
 let serial = Promise.resolve();

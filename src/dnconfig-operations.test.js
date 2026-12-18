@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, statSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -45,7 +45,7 @@ esac
     `);
     const command = async (_profile, script, _timeout, input) => {
         assert.ok(!script.includes(token));
-        const { stdout, stderr, status } = spawnSync('/bin/sh', ['-c', script.replaceAll('/usr/local/bin', bin)], {
+        const { stdout, stderr, status } = spawnSync('/bin/sh', ['-c', script.replaceAll('/usr/local/bin', bin).replaceAll('/var/lib/controlnow', join(folder, 'state'))], {
             env: { ...process.env, PATH: `${bin}:/usr/bin:/bin`, FIXTURE_TOKEN: token, FIXTURE_LOG: log, FIXTURE_RELEASE: fixture },
             input,
             encoding: 'utf8',
@@ -73,6 +73,13 @@ esac
     await run('new', { repository: 'config-host', paths: ['/etc/x/'], token });
     await run('reset', { repository: 'config-ci', paths: ['/etc/x'], token });
     await run('reset', { repository: 'config-ci', paths: [], token });
+    const device = '0f0e0d0c-0b0a-4908-8706-050403020100';
+    assert.deepEqual(await run('token-read', { device }), { sealed: '' });
+    await run('token-save', { device, sealed: 'aXY=.ZGF0YQ==' });
+    assert.deepEqual(await run('token-read', { device }), { sealed: 'aXY=.ZGF0YQ==' });
+    assert.equal(statSync(join(folder, 'state/dnconfig-tokens', device)).mode & 0o777, 0o600);
+    await run('token-forget', { device });
+    assert.deepEqual(await run('token-read', { device }), { sealed: '' });
     assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
         '--initial-config', 'install config-ubuntu', '--initial-config', 'install config-ubuntu',
         '--initial-config', 'install config-ubuntu',
@@ -95,5 +102,7 @@ test('dnconfig rejects unknown setup items, invalid repositories, and invalid to
     await assert.rejects(run('new', { repository: 'config-ci', paths: ['/'] }), /below the root/);
     await assert.rejects(run('reset', { repository: 'config-ci; exit' }), /valid config repository/);
     await assert.rejects(run('reset', { repository: 'config-ci', paths: ['etc/x'] }), /absolute path/);
+    await assert.rejects(run('token-read', { device: '../x' }), /device/);
+    await assert.rejects(run('token-save', { device: '0f0e0d0c-0b0a-4908-8706-050403020100', sealed: "a.b'; rm" }), /sealed token/);
     await assert.rejects(run('show', { repository: 'config-ci', paths: ['/a', '/b'] }), /one file/);
 });

@@ -5,6 +5,7 @@ import 'codemirror/addon/merge/merge.js';
 import 'codemirror/addon/merge/merge.css';
 import { dnconfigAuthenticated, dnconfigRepository, dnconfigSetupItems } from '../dnconfig-operations.js';
 import { icon } from '../icons.js';
+import { deviceId, openText, sealText } from '../profiles.js';
 import { btn, el, empty, ib, lbl, pill } from './kit.js';
 
 // The merge addon reads these globals when it computes a diff.
@@ -26,7 +27,9 @@ export function mountDnconfig(root, ctx) {
     const output = el('pre', { class: 'lines' });
     const outputBox = el('details', { class: 'card dn-box', hidden: true }, el('summary', {}, lbl('terminal', 'Last output')), output);
     const loadCatalog = btn('search', 'Load list');
-    const token = el('input', { class: 'in', type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: 512, placeholder: 'Needed to pull, push, install or create' });
+    const token = el('input', { class: 'in', type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: 512 });
+    const forget = btn('trash-2', 'Forget', { hidden: true, title: 'Remove the saved token from this server' });
+    forget.addEventListener('click', forgetToken);
     const setup = btn('download', 'Install dnconfig', {}, 'pri');
     setup.addEventListener('click', () => run('install-defaults'));
     const setupButtons = Object.entries(dnconfigSetupItems).map(([item, { label }]) => {
@@ -50,7 +53,7 @@ export function mountDnconfig(root, ctx) {
         el('div', { class: 'card' },
             el('div', { class: 'sec' }, lbl('settings-2', 'dnconfig'), summary),
             el('div', { class: 'prow' }, el('label', { class: 'fld' },
-                el('span', { text: 'Gitea repository token (kept in memory only)' }), token))),
+                el('span', { text: 'Gitea repository token (saved encrypted on this server; only this device can open it)' }), token), forget)),
         status,
         changedCard,
         installedCard,
@@ -65,6 +68,38 @@ export function mountDnconfig(root, ctx) {
     let busy = false;
     let repositories = [];
     let changes = new Map();
+    let saved = '';
+
+    // The host keeps only ciphertext; another device's copy, or a reset vault, simply fails to open and asks again.
+    async function loadToken() {
+        const request = scope;
+        try {
+            const { sealed } = await ctx.operate({ action: 'dnconfig.token-read', device: await deviceId() }, { background: true });
+            const value = sealed ? await openText(sealed) : '';
+            if (request === scope) saved = value;
+        } catch {
+            // Enter the token again; a successful operation saves it.
+        }
+        if (request === scope) render();
+    }
+
+    async function saveToken(value) {
+        const sealed = await sealText(value);
+        await ctx.operate({ action: 'dnconfig.token-save', device: await deviceId(), sealed }, { background: true });
+        saved = value;
+        token.value = '';
+    }
+
+    async function forgetToken() {
+        if (busy || !ctx.isConnected()) return;
+        try {
+            await ctx.operate({ action: 'dnconfig.token-forget', device: await deviceId() }, { label: 'Forget dnconfig token' });
+            saved = '';
+        } catch (error) {
+            status.textContent = error.message ?? String(error);
+        }
+        render();
+    }
 
     function actions() {
         if (root.hidden) return;
@@ -235,6 +270,9 @@ export function mountDnconfig(root, ctx) {
                 : [pill('ok', `${changes.size} installed`), pill(total ? 'warn' : 'ok', total ? `${total} changed` : 'In sync')]));
         setup.disabled = busy || checking;
         token.disabled = busy;
+        token.placeholder = saved ? 'Saved — enter a new token to replace it' : 'Needed to pull, push, install or create';
+        forget.hidden = !saved;
+        forget.disabled = busy;
         setupButtons.forEach((button) => { button.disabled = busy; });
         loadCatalog.disabled = busy;
         changed.replaceChildren(...[...changes].filter(([, { files }]) => files.length).map(([repository, { files }]) => {
@@ -280,7 +318,8 @@ export function mountDnconfig(root, ctx) {
         const request = scope;
         const item = action === 'setup' ? selection : undefined;
         const repository = action === 'setup' ? undefined : selection;
-        const repositoryToken = token.value.trim() || undefined;
+        const typed = token.value.trim();
+        const repositoryToken = typed || saved || undefined;
         if (action === 'install-defaults' && !repositoryToken) {
             status.textContent = 'Enter a Gitea repository token to install config-ubuntu.';
             token.focus();
@@ -321,6 +360,10 @@ export function mountDnconfig(root, ctx) {
                     { label: `dnconfig ${action}` },
                 );
                 if (request !== scope) return;
+                if (typed && typed !== saved && dnconfigAuthenticated.includes(action)) {
+                    // The token worked: keep it so the next visit does not ask.
+                    await saveToken(typed).catch((error) => { status.textContent = `Token not saved: ${error.message ?? error}`; });
+                }
                 if (action === 'list') {
                     repositories = [...new Set(result.output.split(/\r?\n/).filter((repo) => dnconfigRepository.test(repo)))];
                     if (!repositories.length) status.textContent = 'No available repositories found.';
@@ -375,6 +418,7 @@ export function mountDnconfig(root, ctx) {
                 if (scope === request) {
                     checking = false;
                     render();
+                    if (detected && !saved) loadToken();
                     if (detected && !root.hidden) run('status');
                 }
             }
@@ -385,6 +429,7 @@ export function mountDnconfig(root, ctx) {
             checking = false;
             busy = false;
             token.value = '';
+            saved = '';
             repositories = [];
             changes = new Map();
             status.textContent = '';

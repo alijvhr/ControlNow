@@ -41,6 +41,9 @@ const runSetup = (commands) => `
     result=$?;
     tail -c 65536 -- "$log";
     exit "$result"`;
+// Ciphertext of the Gitea token, one root-only file per ControlNow device; only that device's vault key decrypts it.
+const tokenDir = '/var/lib/controlnow/dnconfig-tokens';
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invalid = (message) => Object.assign(new Error(message), { statusCode: 400 });
 
 export async function dnconfigOperation(profile, body, command) {
@@ -48,6 +51,21 @@ export async function dnconfigOperation(profile, body, command) {
     if (action === 'probe') {
         const { output } = await command(profile, `if ${findExecutable}; then printf 'installed'; fi`);
         return { available: output.trim() === 'installed' };
+    }
+
+    if (['token-read', 'token-save', 'token-forget'].includes(action)) {
+        if (typeof body.device !== 'string' || !uuid.test(body.device)) throw invalid('Invalid ControlNow device.');
+        const file = `${tokenDir}/${body.device}`;
+        if (action === 'token-read') {
+            const { output } = await command(profile, privilegedShell(`cat -- '${file}' 2>/dev/null || true`));
+            return { sealed: output.trim() };
+        }
+        if (action === 'token-forget') return command(profile, privilegedShell(`rm -f -- '${file}'`));
+        if (typeof body.sealed !== 'string' || !/^[A-Za-z0-9+/=]{1,4096}\.[A-Za-z0-9+/=]{1,4096}$/.test(body.sealed)) {
+            throw invalid('Invalid sealed token.');
+        }
+        return command(profile, privilegedShell(`umask 077; mkdir -p -- '${tokenDir}' &&
+            IFS= read -r sealed && printf '%s\\n' "$sealed" > '${file}.tmp' && mv -f -- '${file}.tmp' '${file}'`), undefined, `${body.sealed}\n`);
     }
 
     const { repository, token, item } = body;
