@@ -3,17 +3,8 @@ import './style.css';
 import '@xterm/xterm/css/xterm.css';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import CodeMirror from 'codemirror';
-import 'codemirror/lib/codemirror.css';
-import 'codemirror/mode/shell/shell.js';
-import 'codemirror/mode/nginx/nginx.js';
-import 'codemirror/mode/dockerfile/dockerfile.js';
-import 'codemirror/mode/yaml/yaml.js';
-import 'codemirror/mode/javascript/javascript.js';
-import 'codemirror/mode/python/python.js';
-import 'codemirror/mode/xml/xml.js';
-import 'codemirror/mode/css/css.js';
-import 'codemirror/mode/sql/sql.js';
+import { createFileEditor, editorMode } from './file-editor.js';
+import { manageDetachedFiles } from './detached-files.js';
 import './external-links.js';
 import './app-version.js';
 
@@ -40,6 +31,7 @@ import { mountHostView } from './views/host.js';
 import { mountDockerView } from './views/docker.js';
 import { mountLogTerminal } from './views/log-terminal.js';
 import { mountFileExplorer } from './views/file-explorer.js';
+import { mountFileBulk } from './views/file-bulk.js';
 import { mountJournalView, mountSystemdView } from './views/systemd.js';
 import { mountCronView } from './views/cron.js';
 import { mountProcessesView } from './views/processes.js';
@@ -213,28 +205,13 @@ const applyProfiles = (profiles, sshKeys) => {
     }
     render();
 };
-const editor = CodeMirror.fromTextArea($('[data-file-content]'), {
-    lineNumbers: true,
-    lineWrapping: false,
-    inputStyle: 'contenteditable',
-    mode: 'shell',
-});
-const editorInput = editor.getInputField();
-editorInput.setAttribute('aria-label', 'File editor');
-editorInput.setAttribute('role', 'textbox');
-editorInput.setAttribute('aria-multiline', 'true');
-const editorMode = (path) => {
-    const name = path.split('/').pop().toLowerCase();
-    if (name.includes('dockerfile')) return 'dockerfile';
-    if (name.endsWith('.conf') || name.includes('nginx')) return 'nginx';
-    if (/\.(yaml|yml)$/.test(name)) return 'yaml';
-    if (/\.(json|js|mjs)$/.test(name)) return 'javascript';
-    if (/\.py$/.test(name)) return 'python';
-    if (/\.(xml|html)$/.test(name)) return 'xml';
-    if (/\.css$/.test(name)) return 'css';
-    if (/\.sql$/.test(name)) return 'sql';
-    return 'shell';
+const editor = createFileEditor($('[data-file-content]'));
+const editorHost = () => {
+    const profile = selectedProfile();
+    return JSON.stringify(profile && [profile.id, profile.host, profile.port, profile.username,
+        state.socket?.approvedFingerprint ?? profile.fingerprint]);
 };
+let detaching = false;
 const closeFile = () => {
     state.hash = null;
     state.filePath = null;
@@ -246,6 +223,7 @@ const closeFile = () => {
     panel.close();
     panel.hidden = true;
     $('[data-file-name]').textContent = '';
+    editor.clearSearch();
     editor.setValue('');
     editor.clearHistory();
 };
@@ -258,11 +236,17 @@ const resetFiles = () => {
     state.fileRequest = null;
     state.directoryLoaded = false;
     $('[data-file-path]').value = '/';
-    $('[data-file-filter]').value = '';
+    const filter = $('[data-file-filter]');
+    filter.value = '';
+    filter.removeAttribute('aria-activedescendant');
+    filter.removeAttribute('aria-controls');
+    filter.setAttribute('aria-expanded', 'false');
+    fileActive = null;
     renderCrumbs('/');
     $('[data-file-list]').replaceChildren();
+    fileBulk.reset();
 };
-const canCloseFile = async () =>
+const canCloseFile = async () => !detaching && (
     !state.filePath ||
     Boolean(state.filePreview) ||
     editor.getValue() === state.savedContent ||
@@ -270,7 +254,52 @@ const canCloseFile = async () =>
         title: 'Discard unsaved changes?',
         message: 'The file has edits that have not been saved.',
         confirmLabel: 'Discard',
-    });
+    })
+);
+const detachedFiles = native && /Linux|Windows/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ?
+    manageDetachedFiles({
+        beforeClose: () => !state.fileRequest && canCloseFile(),
+        notify: toast,
+        save: ({ host, path, hash }, content) => {
+            if (!connected() || host !== editorHost())
+                throw new Error('Reconnect to this file’s server in the main window before saving.');
+            return operate(selectedProfile(), { action: 'files.write', path, content, expectedHash: hash });
+        },
+    }) : null;
+const detachFile = async (button) => {
+    if (!detachedFiles || !connected() || !state.hash || state.filePreview || detaching || state.fileRequest) return;
+    const { filePath: path, hash, savedContent, socket } = state;
+    const selections = editor.listSelections();
+    const primarySelection = selections.findIndex(({ anchor, head }) =>
+        sameEditorPosition(anchor, editor.getCursor('anchor')) &&
+        sameEditorPosition(head, editor.getCursor('head')));
+    detaching = true;
+    button.disabled = true;
+    editor.setOption('readOnly', true);
+    try {
+        await detachedFiles.open({
+            host: editorHost(), path, hash,
+            snapshot: {
+                path,
+                savedContent,
+                content: editor.getValue(),
+                lineSeparator: editor.getOption('lineSeparator'),
+                history: editor.getHistory(),
+                selections,
+                primarySelection,
+                scroll: editor.getScrollInfo(),
+            },
+        });
+        if (state.socket === socket && state.filePath === path) closeFile();
+    } catch (error) {
+        toast(error?.message ?? String(error));
+    } finally {
+        detaching = false;
+        button.disabled = false;
+        editor.setOption('readOnly', false);
+    }
+};
+const sameEditorPosition = (left, right) => left.line === right.line && left.ch === right.ch;
 const crumb = (label, path) => el('button', { type: 'button', 'data-file-dir': path, text: label });
 const renderCrumbs = (path) => {
     const parts = path.split('/').filter(Boolean);
@@ -306,15 +335,23 @@ const renderFileEntries = () => {
     const query = filter.value.toLowerCase();
     const entries = state.directoryEntries.filter((entry) => entry.name.toLowerCase().includes(query));
     if (!query && state.directory !== '/') entries.unshift({ name: '..', type: 'parent' });
-    if (!entries.some((entry) => entry.name === fileActive)) fileActive = query ? entries[0]?.name ?? null : null;
+    if (!entries.some((entry) => entry.name === fileActive))
+        fileActive = query ? entries.find(({ type }) => type === 'file' || type === 'directory')?.name ?? null : null;
     filter.removeAttribute('aria-activedescendant');
+    filter.setAttribute('aria-expanded', String(entries.length > 0));
     if (!entries.length) {
+        filter.removeAttribute('aria-controls');
         list.replaceChildren(empty('folder-open', query ? 'No matching files.' : 'This directory is empty.'));
+        fileBulk.render();
         return;
     }
     const { root, tl } = makeTable(fileCols);
-    tl.setAttribute('role', 'listbox');
-    tl.firstChild.setAttribute('role', 'presentation');
+    tl.id = 'file-grid';
+    filter.setAttribute('aria-controls', tl.id);
+    tl.setAttribute('role', 'grid');
+    tl.setAttribute('aria-label', 'Files');
+    tl.firstChild.setAttribute('role', 'row');
+    for (const cell of tl.firstChild.children) cell.setAttribute('role', 'columnheader');
     entries.forEach((entry, index) => {
         const parentRow = entry.type === 'parent';
         const openable = parentRow || ['directory', 'file'].includes(entry.type);
@@ -325,16 +362,18 @@ const renderFileEntries = () => {
             el('span', { class: `fic${entry.type !== 'file' && entry.type !== 'symlink' ? ' dir' : ''}` }, icon(parentRow ? 'arrow-up' : fileIcons[entry.type] ?? 'file')),
             el('span', { text: entry.name }));
         const row = tr([
-            el('div', null, name, el('div', { class: 'msub' }, el('span', { text: detail }))),
+            el('div', { class: 'file-bulk-name' }, fileBulk.checkbox(entry),
+                el('div', null, name, el('div', { class: 'msub' }, el('span', { text: detail })))),
             el('span', { class: 'dim', text: parentRow ? 'parent' : entry.type }),
             el('span', { class: 'dim', text: size }),
             el('div', { class: 'file-explorer-actions' },
                 entry.type === 'file' ? ib('download', `Download ${entry.name}`, { 'data-file-download': entry.name }) : null,
                 !parentRow && (openable || entry.type === 'symlink') ? fileExplorer.entryActions(entry) : null),
         ], fileCols, {
-            'data-file-row': entry.name, id: `file-row-${index}`, role: 'option', 'aria-selected': String(entry.name === fileActive),
+            'data-file-row': entry.name, id: `file-row-${index}`, role: 'row', 'aria-selected': String(entry.name === fileActive),
             ...(openable ? { 'data-file-entry': entry.name, 'data-file-type': entry.type } : {}),
         });
+        for (const cell of row.children) cell.setAttribute('role', 'gridcell');
         if (entry.name === fileActive) {
             row.classList.add('sel');
             filter.setAttribute('aria-activedescendant', row.id);
@@ -342,14 +381,15 @@ const renderFileEntries = () => {
         tl.append(row);
     });
     list.replaceChildren(root);
+    fileBulk.render();
 };
 const moveFileActive = (step) => {
-    const rows = $$('[data-file-list] [role=option]');
+    const rows = $$('[data-file-list] [data-file-entry]');
     if (!rows.length) return;
     const current = rows.findIndex((row) => row.getAttribute('aria-selected') === 'true');
     const next = rows[current < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, current + step))];
     fileActive = next.dataset.fileRow;
-    rows.forEach((row) => {
+    $$('[data-file-list] [data-file-row]').forEach((row) => {
         row.setAttribute('aria-selected', String(row === next));
         row.classList.toggle('sel', row === next);
     });
@@ -1356,6 +1396,24 @@ const fileExplorer = mountFileExplorer($('[data-file-explorer]'), {
     openFile: (path, button, action = 'files.preview') => editFile(action, path, button),
     canAddToConfig: () => views.dnconfig?.canAdd(),
     addToConfig: (path) => views.dnconfig.addPaths([path]),
+    permissionsForm: ({ path, name, mode, run }) => {
+        const body = el('div', { class: 'form-col' }, field('Permissions (octal)', {
+            value: mode,
+            required: true,
+            inputmode: 'numeric',
+            maxlength: 4,
+        }));
+        const input = body.querySelector('input');
+        openForm({
+            title: `Change permissions for ${name}`,
+            subtitle: path,
+            icon: 'lock',
+            body,
+            label: 'Apply',
+            onSubmit: () => run(input.value.trim()),
+        });
+        input.select();
+    },
     destinationForm: ({ label, icon, path, name, directory, run }) => {
         const rename = label === 'Rename';
         const body = el('div', { class: 'form-col' }, field(rename ? 'New name' : 'Destination path', {
@@ -1405,22 +1463,25 @@ const uploadFiles = async (files, button) => {
         }
     }
 };
-const downloadFile = async (path, button) => {
-    if (!connected() || !path) return;
+const transferDownload = async (path) => {
     const name = path.split('/').pop();
-    button.disabled = true;
-    try {
-        const result = await operate(selectedProfile(), { action: 'files.download', path }, { label: `Download ${name}` });
-        if (typeof result === 'string') {
-            toast(`Downloaded to ${result}`);
-            return;
-        }
+    const result = await operate(selectedProfile(), { action: 'files.download', path }, { label: `Download ${name}` });
+    if (typeof result !== 'string') {
         const url = URL.createObjectURL(result);
         const link = el('a', { href: url, download: name, hidden: true });
         document.body.append(link);
         link.click();
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    }
+    return result;
+};
+const downloadFile = async (path, button) => {
+    if (!connected() || !path) return;
+    button.disabled = true;
+    try {
+        const result = await transferDownload(path);
+        if (typeof result === 'string') toast(`Downloaded to ${result}`);
     } catch (error) {
         toast(error?.message ?? String(error));
     } finally {
@@ -1551,6 +1612,22 @@ const openForm = ({ title, subtitle, icon: iconName, body, label, onSubmit }) =>
 };
 const field = (label, attrs) =>
     el('label', { class: 'fld' }, el('span', { text: label }), el('input', { class: 'in', autocomplete: 'off', spellcheck: 'false', ...attrs }));
+const fileBulk = mountFileBulk($('[data-file-list]'), {
+    context: () => ({
+        session: state.socket,
+        directory: state.directory,
+        entries: state.directoryEntries,
+        ready: connected() && state.directoryLoaded && !state.directoryRequest,
+    }),
+    request: (body, options) => operate(selectedProfile(), body, options),
+    download: transferDownload,
+    refresh: () => {
+        fileExplorer.invalidate();
+        if (state.directoryLoaded && !state.directoryRequest) browseDirectory(state.directory);
+    },
+    openForm,
+    field,
+});
 const openSslSheet = () => {
     if (!connected()) return;
     const body = el('div', { class: 'form-col' },
@@ -1729,7 +1806,7 @@ const updateEditorViewport = () => {
 window.visualViewport?.addEventListener('resize', updateEditorViewport);
 window.visualViewport?.addEventListener('scroll', updateEditorViewport);
 const editFile = async (action, path, button) => {
-    if (!connected() || state.fileRequest) return false;
+    if (!connected() || state.fileRequest || detaching) return false;
     const socket = state.socket;
     const saving = action === 'files.write';
     const previewing = action === 'files.preview';
@@ -1747,6 +1824,10 @@ const editFile = async (action, path, button) => {
     try {
         const data = await request;
         if (state.socket !== socket) return false;
+        if (action === 'files.read' && await detachedFiles?.focus(editorHost(), data.path)) {
+            closeFile();
+            return true;
+        }
         state.hash = previewing ? null : data.hash;
         if (saving) {
             state.savedContent = args.content;
@@ -1764,10 +1845,12 @@ const editFile = async (action, path, button) => {
             preview.hidden = !previewing;
             $('[data-file-edit-area]').hidden = previewing;
             $('[data-file-undo]').hidden = previewing;
+            $('[data-file-detach]').hidden = previewing || !detachedFiles;
             $('[data-operation="files.write"]').hidden = previewing;
             if (previewing) {
                 state.filePreview = showFilePreview(preview, path, data);
             } else {
+                editor.clearSearch();
                 editor.setOption('mode', editorMode(data.path));
                 editor.setOption(
                     'lineSeparator',
@@ -2016,39 +2099,36 @@ document.addEventListener('keydown', (event) => {
         openPalette();
     }
     const target = event.target;
-    if (state.view === 'files' && $('[data-file-explorer]').hidden && connected() &&
-        !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing &&
-        [...event.key].length === 1 && event.key !== ' ' &&
-        !target.closest?.('input, textarea, select, [contenteditable], dialog')) {
-        event.preventDefault();
+    if (!event.defaultPrevented && state.view === 'files' && $('[data-file-explorer]').hidden && connected() &&
+        !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
         const filter = $('[data-file-filter]');
-        filter.value += event.key;
-        filter.focus();
-        renderFileEntries();
-        return;
-    }
-    // Arrows work from any focus outside text fields (e.g. right after clicking the sidebar), then hand focus to the filter so Enter opens the row.
-    if (state.view === 'files' && $('[data-file-explorer]').hidden && connected() && (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
-        !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
-        (target.matches?.('[data-file-filter]') || !target.closest?.('input, textarea, select, [contenteditable], dialog, [role=menu], [role=tablist], .xterm, .CodeMirror'))) {
-        event.preventDefault();
-        moveFileActive(event.key === 'ArrowDown' ? 1 : -1);
-        $('[data-file-filter]').focus();
-        return;
-    }
-    if (state.view === 'files' && $('[data-file-explorer]').hidden && connected() && !event.isComposing &&
-        !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
-        (target.matches?.('[data-file-filter]') || !target.closest?.('input, textarea, select, button, a, summary, [contenteditable], dialog, .xterm, .CodeMirror'))) {
-        const filter = $('[data-file-filter]');
-        if (event.key === 'Enter' && fileActive !== null) {
-            event.preventDefault();
-            $('[data-file-list] [role=option][aria-selected=true] [data-file-open]')?.click();
-            return;
-        }
-        if (event.key === 'Backspace' && !filter.value && state.directoryLoaded && state.directory !== '/') {
-            event.preventDefault();
-            browseDirectory(fileParent(state.directory));
-            return;
+        const canNavigate = target === filter || !target.closest?.('input:not([type=checkbox]), textarea, select, [contenteditable], dialog, [role=menu], [role=tablist], .xterm, .CodeMirror');
+        if (canNavigate) {
+            if (!event.shiftKey && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+                event.preventDefault();
+                moveFileActive(event.key === 'ArrowDown' ? 1 : -1);
+                filter.focus();
+                return;
+            }
+            const rowOpener = $('[data-file-list] [data-file-row][aria-selected=true] [data-file-open]');
+            if (!event.shiftKey && event.key === 'Enter' && rowOpener && !target.closest?.('input[type=checkbox], button:not([data-file-open]), a, summary')) {
+                event.preventDefault();
+                (target.matches?.('[data-file-open]') ? target : rowOpener).click();
+                if (!document.querySelector('dialog[open]')) filter.focus();
+                return;
+            }
+            if (target !== filter && (event.key === 'Backspace' || ([...event.key].length === 1 && event.key !== ' '))) {
+                event.preventDefault();
+                filter.value = event.key === 'Backspace' ? [...filter.value].slice(0, -1).join('') : filter.value + event.key;
+                filter.focus();
+                renderFileEntries();
+                return;
+            }
+            if (target === filter && !event.shiftKey && event.key === 'Backspace' && !filter.value && state.directoryLoaded && state.directory !== '/') {
+                event.preventDefault();
+                browseDirectory(fileParent(state.directory));
+                return;
+            }
         }
     }
     if (event.key === '/' && !target.closest?.('input, textarea, select, .xterm, .CodeMirror, dialog')) {
@@ -2072,7 +2152,7 @@ document.addEventListener('click', async (event) => {
     if (terminalMenu.open && !terminalMenu.contains(event.target)) terminalMenu.open = false;
     const row = event.target.closest('[data-file-entry], [data-nginx-file]');
     const button = event.target.closest('button');
-    if (row && (!button || button.matches('[data-file-open]'))) {
+    if (row && !event.target.matches('[data-file-select]') && (!button || button.matches('[data-file-open]'))) {
         if (row.dataset.nginxFile) await editFile('files.read', row.dataset.nginxFile, row);
         else if (row.dataset.fileType === 'parent') browseDirectory(fileParent(state.directory));
         else if (row.dataset.fileType === 'directory') browseDirectory(`${state.directory.replace(/\/$/, '')}/${row.dataset.fileEntry}`);
@@ -2184,6 +2264,7 @@ document.addEventListener('click', async (event) => {
     if (button.matches('[data-file-editor-download]')) downloadFile(state.filePath, button);
     if (button.dataset.fileDir) browseDirectory(button.dataset.fileDir);
     if (button.matches('[data-file-undo]')) editor.undo();
+    if (button.matches('[data-file-detach]')) await detachFile(button);
     if (button.matches('[data-nginx-tab]')) {
         state.nginxTab = button.dataset.nginxTab;
         $$('[data-nginx-tab]').forEach((tab) => tab.setAttribute('aria-selected', String(tab === button)));
@@ -2399,7 +2480,7 @@ if (panelMode) {
     });
 } else {
     showView('servers');
-    if (native) initializeUpdates(canCloseFile);
+    if (native) initializeUpdates(detachedFiles?.guard ?? canCloseFile);
     initialize()
         .then((server) => {
             $('[data-login] input[name="server"]').value = server;

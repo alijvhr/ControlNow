@@ -70,3 +70,25 @@ test('mkdir validates the name and fails when it exists', { skip: process.platfo
     assert.ok((await stat(join(path, "it's new"))).isDirectory());
     await assert.rejects(fileOperation(null, { action: 'files.mkdir', path, name: "it's new" }, run));
 });
+
+test('permissions use absolute paths and exact octal modes for regular files and directories', { skip: process.platform !== 'linux' }, async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'controlnow-chmod-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const path = join(directory, "it's a file");
+    await writeFile(path, '', { mode: 0o600 });
+    const alias = join(directory, 'alias');
+    await symlink(path, alias);
+
+    const getMode = (path) => fileOperation(null, { action: 'files.mode', path }, run);
+    const chmod = (path, mode) => fileOperation(null, { action: 'files.chmod', path, mode }, run);
+    assert.deepEqual(await getMode(path), { mode: '600' });
+    await chmod(path, '754');
+    assert.deepEqual(await getMode(path), { mode: '754' });
+    await assert.rejects(chmod(path, '888'), /octal/);
+    await assert.rejects(chmod(alias, '777'), /regular file or directory/);
+    assert.deepEqual(await getMode(path), { mode: '754' });
+    await chmod(directory, '2750');
+    assert.deepEqual(await getMode(directory), { mode: '2750' });
+    await chmod(directory, '750');
+    assert.deepEqual(await getMode(directory), { mode: '750' });
+});

@@ -17,6 +17,8 @@ const labels = {
     'files.move': 'Move file or directory',
     'files.rename': 'Rename file or directory',
     'files.delete': 'Delete file or directory',
+    'files.mode': 'Read file permissions',
+    'files.chmod': 'Change file permissions',
     'files.localList': 'Browse local files',
     'files.read': 'Open file',
     'files.create': 'Create file',

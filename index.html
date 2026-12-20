@@ -266,7 +266,8 @@
                             </div>
                             <label class="file-filter">
                                 <span class="sr-only">Filter files</span>
-                                <input class="in" type="search" data-file-filter placeholder="Filter files…" autocomplete="off" />
+                                <input class="in" type="search" data-file-filter placeholder="Filter files…" autocomplete="off"
+                                    role="combobox" aria-expanded="false" aria-haspopup="grid" />
                             </label>
                             <div data-file-list>
                                 <p class="empty">Enter a path to browse files.</p>
@@ -281,15 +282,15 @@
                             <button class="btn pri" type="button" data-file-edit hidden><i data-icon="pencil"></i><span>Edit</span></button>
                             <button class="ib" type="button" data-file-config title="Add this file to dnconfig" aria-label="Add this file to dnconfig" hidden><i data-icon="file-plus"></i></button>
                             <button class="ib" type="button" data-file-editor-download title="Download file" aria-label="Download file" hidden><i data-icon="download"></i></button>
+                            <button class="ib" type="button" data-file-detach title="Detach editor" aria-label="Detach editor" hidden><i data-icon="square-arrow-out-up-right"></i></button>
                             <button class="ib" type="button" data-file-undo title="Undo" aria-label="Undo"><i data-icon="undo-2"></i></button>
                             <button class="btn pri" type="button" data-operation="files.write"><i data-icon="save"></i><span>Save</span></button>
                             <button class="ib" type="button" data-file-close title="Close" aria-label="Close"><i data-icon="x"></i></button>
                         </div>
                         <div class="file-preview" data-file-preview hidden></div>
-                        <label class="editor-label" data-file-edit-area>
-                            <span class="sr-only">File editor</span>
+                        <div class="editor-label" data-file-edit-area>
                             <textarea data-file-content spellcheck="false"></textarea>
-                        </label>
+                        </div>
                     </dialog>
                     <section data-screen="vms" hidden>
                         <div class="ph">

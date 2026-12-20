@@ -1,0 +1,48 @@
+.file-bulk-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 4px 12px;
+    border-block-end: 1px solid var(--line);
+}
+.file-bulk-toolbar[hidden] {
+    display: none;
+}
+.file-bulk-toolbar label,
+.file-bulk-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.file-bulk-toolbar [role='status'] {
+    color: var(--muted);
+}
+.file-bulk-name {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-inline-size: 0;
+}
+.file-bulk-name > div {
+    min-inline-size: 0;
+    flex: 1;
+}
+.file-bulk-checkbox {
+    flex: none;
+    margin: 0;
+}
+.fcard .file-bulk-selected {
+    background: var(--card2);
+}
+.file-bulk-preview {
+    overflow-wrap: anywhere;
+    max-block-size: 12rem;
+    overflow-y: auto;
+}
+.file-bulk-preview:empty {
+    display: none;
+}
+.file-bulk-preview > p {
+    margin-block: 0 4px;
+}

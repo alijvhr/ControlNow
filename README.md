@@ -42,11 +42,28 @@ In **Machines**, open a VM's **Details** to see its CPU and memory, attached dis
 
 In **Files**, upload files from the device or download a regular file. Uploads and browser-panel downloads support up to 100 MiB per file. Uploads require a new filename at the destination. The installed app saves downloads to its Downloads directory, uses a new filename when one already exists, and displays the saved path. Android uses the app's Downloads directory.
 
-Open a remote entry's **Actions** menu to copy, move, rename, or delete it. Copy and move take an absolute destination path and protect existing entries. **Disk usage** displays usage for each immediate file and directory. The current directory's total covers its own filesystem, with mounted children measured separately.
+Open a remote entry's **Actions** menu to copy its absolute path, change its octal permissions, copy, move, rename, or delete it. Copy and move take an absolute destination path and protect existing entries. **Disk usage** displays usage for each immediate file and directory. The current directory's total covers its own filesystem, with mounted children measured separately.
+
+Use Up and Down to navigate the file list and Enter to open the focused entry. Type to return to the filter. Select entries using their checkboxes to remove them, rename them with a regular expression, move or copy them to a directory, or download the selected regular files.
 
 Remote listings use one command to fetch the current directory and its children's entries. The explorer caches those listings for 30 seconds and fetches the next level in the background as you navigate.
 
 Open **Rsync explorer** to copy a file or directory to the opposite pane. In the desktop app, the panes browse local files and the connected host. Install `rsync` on the local machine's `PATH` and on the SSH host. In the browser panel both panes browse the panel host, which needs `rsync`. Existing destination files are kept. Android supports the file manager's individual uploads and downloads.
+
+## File editor
+
+Open a text file in **Files** and select **Edit**. The dark editor uses Darcula. On Linux and Windows select **Detach editor** to keep the file in its own window while you browse or open other files. Save from a detached window while its server is connected in the main window.
+
+| Shortcut | Action |
+| --- | --- |
+| Shift+Delete | Delete the current or selected lines |
+| Ctrl+Alt+Up / Down | Move the current or selected lines |
+| Ctrl+D | Duplicate the selection or current line |
+| Ctrl+W | Expand the selection toward the enclosing block |
+| Ctrl+F | Find |
+| Ctrl+R | Replace |
+
+Find and Replace support case-sensitive, whole-word, and regular expression matching. Use **Replace All** to apply the replacement throughout the file.
 
 ## Downloads
 

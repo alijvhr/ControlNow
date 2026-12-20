@@ -89,6 +89,18 @@ find "$path" -mindepth 1 -maxdepth 1 -printf '%D\\t%p\\0' |
     }
     if (path === '/') throw fail('Select a file or directory below the root.');
     const source = quote(path);
+    if (body.action === 'files.mode' || body.action === 'files.chmod') {
+        const guard = `[ ! -L ${source} ] && { [ -f ${source} ] || [ -d ${source} ]; } || { echo 'Select a regular file or directory.' >&2; exit 1; }`;
+        if (body.action === 'files.mode') {
+            const { output } = await command(profile, `${guard}; stat -c %a -- ${source}`);
+            return { mode: output.trim().padStart(3, '0') };
+        }
+        const { mode } = body;
+        if (typeof mode !== 'string' || !/^[0-7]{3,4}$/.test(mode))
+            throw fail('Enter three or four octal permission digits, such as 644 or 1777.');
+        // Explicitly set the special bits on directories too.
+        return command(profile, `${guard}; chmod -- 0${mode.padStart(4, '0')} ${source}`);
+    }
     if (body.action === 'files.delete') return command(profile, `rm -r -- ${source}`, 120000);
     const destination = filePath(body.destination);
     if (destination === '/' || destination === path) throw fail('Choose a different destination below the root.');

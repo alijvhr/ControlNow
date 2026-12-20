@@ -178,7 +178,7 @@ async function dispatch(profile, body, { command, files }) {
         return cronOperation(profile, body, command);
     if (action.startsWith('systemd.') || action === 'journal.query')
         return systemdOperation(profile, body, command);
-    if (['files.tree', 'files.size', 'files.mkdir', 'files.copy', 'files.move', 'files.rename', 'files.delete'].includes(action))
+    if (['files.tree', 'files.size', 'files.mkdir', 'files.copy', 'files.move', 'files.rename', 'files.delete', 'files.mode', 'files.chmod'].includes(action))
         return fileOperation(profile, body, command);
     if (
         ['files.list', 'files.read', 'files.create', 'files.write'].includes(

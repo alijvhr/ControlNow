@@ -1,0 +1,39 @@
+.source-editor {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    min-block-size: 0;
+}
+.source-editor > .CodeMirror {
+    flex: 1;
+    block-size: auto;
+    min-block-size: 0;
+    margin: 0;
+}
+.source-editor .cm-s-darcula {
+    font: 13px/1.6 var(--mono);
+}
+.source-editor-search {
+    padding-block-end: 8px;
+}
+.source-editor-search-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.source-editor-search-row + .source-editor-search-row {
+    margin-block-start: 6px;
+}
+.source-editor-search-row input {
+    flex: 1 1 12rem;
+    min-inline-size: 0;
+}
+.source-editor-search-row button[aria-pressed='true'] {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+}
+.source-editor-search-row output {
+    color: var(--muted);
+    font-size: 12px;
+}

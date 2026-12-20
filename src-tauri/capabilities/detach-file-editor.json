@@ -1,0 +1,15 @@
+{
+    "identifier": "detach-file-editor",
+    "description": "Open and coordinate detached local file editors from the main window.",
+    "windows": ["main"],
+    "platforms": ["linux", "windows"],
+    "permissions": [
+        "core:event:allow-listen",
+        "core:event:allow-unlisten",
+        "core:event:allow-emit-to",
+        "core:webview:allow-create-webview-window",
+        "core:window:allow-destroy",
+        "core:window:allow-set-focus",
+        "core:window:allow-unminimize"
+    ]
+}

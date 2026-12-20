@@ -1,5 +1,6 @@
 /* Contract: cache remote directory listings, manage host files and browse rsync panes. */
 import { icon } from '../icons.js';
+import { writeClipboardText } from '../clipboard.js';
 import { filePath } from '../file-operations.js';
 import { confirmAction, openMenu, toast } from '../ui.js';
 import { btn, el, ib } from './kit.js';
@@ -51,7 +52,7 @@ export function directoryCache(request) {
     };
 }
 
-export function mountFileExplorer(root, { request, panel, currentDirectory, refreshManager, renderManager, openFile, destinationForm, onClose, canAddToConfig, addToConfig }) {
+export function mountFileExplorer(root, { request, panel, currentDirectory, refreshManager, renderManager, openFile, destinationForm, permissionsForm, onClose, canAddToConfig, addToConfig }) {
     const manager = root.previousElementSibling;
     const cache = directoryCache(request);
     const sizes = new Map();
@@ -126,14 +127,15 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
     function actions(directory, button) {
         if (!directory) return;
         const name = button.dataset.explorerEntryActions;
+        const type = button.dataset.explorerEntryType;
         const path = join(directory, name, '/');
         const session = generation;
-        const run = async (action, destination) => {
+        const run = async (action, options) => {
             if (session !== generation) throw new Error('The active host changed. Reopen the file actions.');
-            const label = action[0].toUpperCase() + action.slice(1);
+            const label = action === 'chmod' ? 'Change permissions for' : action[0].toUpperCase() + action.slice(1);
             try {
-                await request({ action: `files.${action}`, path, destination }, { label: `${label} ${name}` });
-                if (session === generation) toast(`${label} complete.`);
+                await request({ action: `files.${action}`, path, ...options }, { label: `${label} ${name}` });
+                if (session === generation) toast(action === 'chmod' ? 'Permissions updated.' : `${label} complete.`);
             } finally {
                 if (session === generation) {
                     invalidate();
@@ -145,13 +147,28 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
             }
         };
         openMenu({ title: name, items: [
-            ...(button.dataset.explorerEntryType === 'file' ? [
+            ...(type === 'file' ? [
                 { label: 'Edit text', icon: 'pencil', onSelect: () => openFile(path, button, 'files.read') },
             ] : []),
+            { label: 'Copy absolute path', icon: 'clipboard-paste', onSelect: async () => {
+                try {
+                    await writeClipboardText(path);
+                    toast('Absolute path copied.');
+                } catch (error) { toast(error?.message ?? String(error)); }
+            } },
+            ...(type === 'file' || type === 'directory' ? [{
+                label: 'Change permissions', icon: 'lock', onSelect: async () => {
+                    try {
+                        if (session !== generation) return;
+                        const { mode } = await request({ action: 'files.mode', path }, { label: `Read permissions for ${name}` });
+                        if (session === generation) permissionsForm({ path, name, mode, run: (mode) => run('chmod', { mode }) });
+                    } catch (error) { if (session === generation) toast(error?.message ?? String(error)); }
+                },
+            }] : []),
             ...(canAddToConfig?.() ? [{ label: 'Add to config', icon: 'file-plus', onSelect: () => addToConfig(path) }] : []),
             ...[['Rename', 'pencil'], ['Move', 'arrow-right'], ['Copy', 'copy']].map(([label, icon]) => ({
                 label, icon,
-                onSelect: () => destinationForm({ label, icon, path, name, directory, run: (destination) => run(label.toLowerCase(), destination) }),
+                onSelect: () => destinationForm({ label, icon, path, name, directory, run: (destination) => run(label.toLowerCase(), { destination }) }),
             })),
             { label: 'Delete', icon: 'trash-2', danger: true, onSelect: async () => {
                 if (!await confirmAction({ title: `Delete ${name}?`, message: `Permanently delete ${path} and any contents?`, confirmLabel: 'Delete' })) return;
@@ -169,6 +186,7 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
     });
 
     function render(pane) {
+        const focused = pane.list.contains(document.activeElement) ? document.activeElement.dataset.syncSelect : null;
         const query = pane.filter.value.toLowerCase();
         const entries = (pane.directory?.entries ?? []).filter((entry) => entry.name.toLowerCase().includes(query));
         const index = panes.indexOf(pane);
@@ -188,12 +206,17 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
             return el('li', { 'data-sync-pane': index }, select, size ? el('span', { class: 'dim', text: size }) : null, open, entryMenu);
         }));
         if (!entries.length && pane.directory && !pane.token) pane.list.append(el('li', { class: 'dim', text: query ? 'No matching files.' : 'Empty directory.' }));
+        if (focused != null) {
+            const entry = [...pane.list.querySelectorAll('[data-sync-select]:enabled')].find((item) => item.dataset.syncSelect === focused);
+            (entry ?? pane.filter).focus({ preventScroll: true });
+        }
         updateButtons();
     }
 
-    async function browse(pane, path) {
+    async function browse(pane, path, { focusFilter = false } = {}) {
         const token = Symbol();
         pane.token = token;
+        if (focusFilter) pane.filter.focus();
         pane.status.textContent = 'Loading directory…';
         render(pane);
         try {
@@ -201,10 +224,14 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
                 ? request({ action: 'files.localList', path }, { label: 'Browse local files' })
                 : cache.load(path));
             if (pane.token !== token) return;
+            if (data.path !== pane.directory?.path) {
+                pane.filter.value = '';
+                pane.selected = null;
+            } else if (!data.entries.some((entry) => entry.name === pane.selected?.name)) {
+                pane.selected = null;
+            }
             pane.directory = { ...data, entries: [...data.entries].sort(order), separator: data.separator ?? '/', parent: data.parent ?? posixParent(data.path) };
             pane.path.value = data.path;
-            pane.filter.value = '';
-            pane.selected = null;
             pane.status.textContent = sizes.get(data.path)?.get(data.path) ?? '';
         } catch (error) {
             if (pane.token === token) pane.status.textContent = error?.message ?? String(error);
@@ -269,7 +296,7 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
         const item = button.closest('[data-sync-pane]');
         if (!item) return;
         const pane = panes[item.dataset.syncPane];
-        if (button.matches('[data-sync-directory]')) browse(pane, join(pane.directory.path, button.dataset.syncDirectory, pane.directory.separator));
+        if (button.matches('[data-sync-directory]')) browse(pane, join(pane.directory.path, button.dataset.syncDirectory, pane.directory.separator), { focusFilter: true });
         if (button.matches('[data-sync-file]')) openFile(join(pane.directory.path, button.dataset.syncFile, '/'), button);
         if (button.matches('[data-explorer-entry-actions]')) actions(pane.directory.path, button);
         if (button.matches('[data-sync-select]')) {
@@ -284,6 +311,32 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
         event.preventDefault();
         const pane = panes[event.target.dataset.syncPath];
         browse(pane, pane.path.value);
+    });
+    root.addEventListener('keydown', (event) => {
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+        const pane = panes.find(({ list, filter }) => list.contains(event.target) || event.target === filter);
+        if (!pane || pane.token) return;
+        const entries = [...pane.list.querySelectorAll('[data-sync-select]:enabled')];
+        const focused = event.target.closest('[data-sync-pane]')?.querySelector('[data-sync-select]:enabled');
+        const index = entries.indexOf(focused);
+        if (!event.shiftKey && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+            event.preventDefault();
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            const next = index < 0 ? (step > 0 ? 0 : entries.length - 1) : Math.min(entries.length - 1, Math.max(0, index + step));
+            entries[next]?.focus();
+        } else if (!event.shiftKey && event.key === 'Enter' && (event.target === pane.filter || event.target === focused)) {
+            event.preventDefault();
+            const entry = focused ?? entries[0];
+            const opener = entry?.closest('[data-sync-pane]').querySelector('[data-sync-directory], [data-sync-file]');
+            (opener ?? entry)?.click();
+        } else if (event.target !== pane.filter && (event.key === 'Backspace' || ([...event.key].length === 1 && event.key !== ' '))) {
+            event.preventDefault();
+            pane.filter.value = event.key === 'Backspace'
+                ? [...pane.filter.value].slice(0, -1).join('')
+                : pane.filter.value + event.key;
+            pane.filter.focus();
+            pane.filter.dispatchEvent(new Event('input'));
+        }
     });
     panes.forEach((pane) => pane.filter.addEventListener('input', () => {
         pane.selected = null;

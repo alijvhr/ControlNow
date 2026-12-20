@@ -1,0 +1,12 @@
+{
+    "identifier": "file-editor-window",
+    "description": "Exchange file editor messages and close detached editor windows.",
+    "windows": ["file-editor-*"],
+    "platforms": ["linux", "windows"],
+    "permissions": [
+        "core:event:allow-listen",
+        "core:event:allow-unlisten",
+        "core:event:allow-emit-to",
+        "core:window:allow-destroy"
+    ]
+}

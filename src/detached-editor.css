@@ -1,0 +1,14 @@
+.file-editor.detached-editor:not([hidden]) {
+    inline-size: 100%;
+    block-size: calc(100dvh - 1.8rem);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.detached-editor-status {
+    margin: 0;
+    padding-inline: 12px;
+    min-block-size: 1.8rem;
+    color: var(--ink);
+}

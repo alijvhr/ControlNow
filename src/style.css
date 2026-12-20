@@ -1950,16 +1950,6 @@ a.btn {
 .file-preview-fallback {
     padding: 12px 16px;
 }
-.file-editor .CodeMirror {
-    height: 100%;
-    margin: 0;
-}
-.file-editor .CodeMirror,
-.file-editor .CodeMirror-gutters {
-    background: var(--card2);
-    color: var(--ink);
-    border-color: var(--line);
-}
 .CodeMirror {
     height: 360px;
     border: 1px solid var(--line);

@@ -49,12 +49,15 @@
     flex: 1;
     gap: 8px;
     min-inline-size: 0;
-    padding: 8px;
+    min-block-size: 26px;
+    padding: 2px 6px;
     border-radius: 6px;
     text-align: start;
 }
 .file-explorer-entry span {
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .file-explorer-entry[aria-pressed='true'] {
     color: var(--accent);
@@ -69,6 +72,18 @@
     align-items: center;
     justify-content: flex-end;
     gap: 4px;
+}
+.file-explorer-list .ib,
+.file-explorer-actions .ib {
+    inline-size: 26px;
+    block-size: 26px;
+}
+[data-file-list] .tr:not(.th) {
+    min-block-size: 28px;
+    padding-block: 1px;
+}
+[data-file-list] .msub {
+    margin-block-start: 1px;
 }
 .file-explorer-size {
     margin: 0;

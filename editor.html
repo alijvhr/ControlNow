@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>File editor · ControlNow</title>
+    </head>
+    <body>
+        <main class="file-editor detached-editor" aria-labelledby="editor-path" hidden>
+            <div class="fe-h">
+                <strong id="editor-path"></strong>
+                <button class="ib" type="button" data-editor-undo title="Undo" aria-label="Undo"><i data-icon="undo-2"></i></button>
+                <button class="btn pri" type="button" data-editor-save disabled><i data-icon="save"></i><span>Save</span></button>
+            </div>
+            <div class="editor-label">
+                <textarea data-editor-content spellcheck="false"></textarea>
+            </div>
+        </main>
+        <p class="detached-editor-status" data-editor-status role="status">Opening file…</p>
+        <script type="module" src="/src/detached-editor.js"></script>
+    </body>
+</html>
