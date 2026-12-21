@@ -394,7 +394,7 @@ code {
     border-radius: 99px;
     white-space: nowrap;
 }
-.srvbtn:hover {
+button.srvbtn:hover {
     border-color: var(--line2);
 }
 .srvbtn .dim {
@@ -2063,7 +2063,7 @@ a.btn {
         letter-spacing: -0.01em;
         line-height: 1.2;
     }
-    .appbar .t button {
+    .appbar .t .appbar-server {
         display: flex;
         align-items: center;
         gap: 6px;
@@ -2071,7 +2071,7 @@ a.btn {
         color: var(--muted);
         padding: 2px 0;
     }
-    .appbar .t button svg.icon {
+    .appbar .t .appbar-server svg.icon {
         width: 13px;
         height: 13px;
     }
@@ -2103,6 +2103,9 @@ a.btn {
         border-block-start: 1px solid var(--line);
         padding: 6px 0 calc(8px + var(--safe-bottom));
         padding-inline: max(4px, var(--safe-left)) max(4px, var(--safe-right));
+    }
+    .app[data-desktop] .bnav {
+        grid-template-columns: repeat(4, 1fr);
     }
     .bnav button {
         display: flex;

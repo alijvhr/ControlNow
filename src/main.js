@@ -50,6 +50,8 @@ import {
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const desktop = native && /Linux|Windows/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+const workspaceHome = desktop ? 'terminal' : 'host';
 const state = {
     profiles: [],
     sshKeys: [],
@@ -105,7 +107,8 @@ const inventories = {
 };
 const connected = () => Boolean(state.active && state.socket?.ready);
 const visibleView = (view) =>
-    !(panelMode && view === 'servers') &&
+    !(view === 'servers' && (panelMode || (desktop && state.socket))) &&
+    !(desktop && view === 'host') &&
     (view !== 'ci' || state.ci) &&
     (['servers', 'prefs'].includes(view) || connected());
 const selectedProfile = () =>
@@ -938,7 +941,7 @@ const connect = async () => {
         renderTerminalTabs();
         state.connectionMessage = `Connected to ${profile.name}.`;
         render();
-        const view = state.pendingView ?? 'host';
+        const view = state.pendingView ?? workspaceHome;
         state.pendingView = null;
         if (view === 'docker') views.docker?.setProject?.(null);
         showView(view);
@@ -1925,11 +1928,13 @@ const openSync = () => {
     $('[data-login-error]').textContent = '';
     $('[data-sync-dialog]').showModal();
 };
-const selectProfile = async (profile, view = 'host') => {
+const selectProfile = async (profile, view = workspaceHome) => {
     if (!native) return needNative();
     if (state.active !== profile.id) {
+        if (desktop && state.socket) return toast('Disconnect SSH before connecting to another server.');
         if (!(await canCloseFile())) return;
-        clearHost('', true);
+        if (desktop && state.socket) return;
+        clearHost('', !desktop);
     } else if (state.socket?.expiresAt && state.socket.expiresAt <= Date.now()) {
         clearHost();
     }
@@ -2054,7 +2059,7 @@ const openPalette = () => {
     });
     ui.openPalette([
         ...Object.keys(names).filter(visibleView).map(page),
-        ...state.profiles.map((profile) => ({
+        ...(visibleView('servers') ? state.profiles : []).map((profile) => ({
             group: 'Servers',
             icon: 'server',
             label: profile.name,
@@ -2164,7 +2169,7 @@ document.addEventListener('click', async (event) => {
         if (button.dataset.view === 'docker') views.docker?.setProject?.(null);
         showView(button.dataset.view);
     }
-    if (button.matches('[data-home]')) showView(connected() ? 'host' : 'servers');
+    if (button.matches('[data-home]')) showView(connected() ? workspaceHome : 'servers');
     if (button.matches('[data-panel-restart-shell]')) state.socket?.restartShell?.();
     if (button.matches('[data-terminal-tab]')) activateTerminal(terminalTabs()[Number(button.dataset.terminalTab)]);
     if (button.matches('[data-terminal-close]')) closeTerminalTab(terminalTabs()[Number(button.dataset.terminalClose)]);
@@ -2467,6 +2472,15 @@ views.processes = mountProcessesView($('[data-view-root="processes"]'), ctx);
 views.systemd = mountSystemdView($('[data-view-root="systemd"]'), ctx);
 views.cron = mountCronView($('[data-view-root="cron"]'), ctx);
 views.journal = mountJournalView($('[data-view-root="journal"]'), ctx);
+if (desktop) {
+    $('[data-app]').setAttribute('data-desktop', '');
+    $$('[data-server-switch]').forEach((button) => {
+        const status = document.createElement('div');
+        status.className = button.className;
+        status.append(...button.querySelectorAll('[data-server-dot], [data-server-name], [data-server-status]'));
+        button.replaceWith(status);
+    });
+}
 if (panelMode) {
     $('[data-app]').hidden = true;
     $('[data-panel-sign-in]').hidden = false;
