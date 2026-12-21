@@ -286,6 +286,8 @@ async function dispatch(profile, body, { command, files }) {
                                   rowAction('Start', 'compose.start', args),
                                   rowAction('Stop', 'compose.stop', args),
                                   rowAction('Restart', 'compose.restart', args),
+                                  rowAction('Renew', 'compose.renew', args, `Recreate containers and remove orphan containers in ${service}?`),
+                                  rowAction('Build', 'compose.build', args),
                                   rowAction('Logs', 'compose.logs', args),
                               ]
                             : [],
@@ -293,7 +295,7 @@ async function dispatch(profile, body, { command, files }) {
                 }),
         };
     }
-    if (/^compose\.(status|start|stop|restart|logs)$/.test(action)) {
+    if (/^compose\.(status|start|stop|restart|renew|build|logs)$/.test(action)) {
         const service = quote(`/opt/services/${name(body.service, 'service')}`),
             verb = action.split('.')[1];
         if (verb === 'logs') {
@@ -304,11 +306,13 @@ async function dispatch(profile, body, { command, files }) {
             start: 'up -d',
             stop: 'stop',
             restart: 'restart',
+            renew: 'up -d --force-recreate --remove-orphans',
+            build: 'build',
         };
         return command(
             profile,
             `cd -- ${service} && docker compose ${args[verb]}`,
-            120000,
+            verb === 'build' ? 1800000 : 120000,
         );
     }
     if (action === 'vm.list') {

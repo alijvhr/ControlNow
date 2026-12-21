@@ -1056,6 +1056,8 @@ const actionIcons = {
     'compose.start': 'circle-play',
     'compose.stop': 'circle-stop',
     'compose.restart': 'rotate-cw',
+    'compose.renew': 'refresh-cw',
+    'compose.build': 'wrench',
     'compose.logs': 'scroll-text',
     'vm.start': 'play',
     'vm.stop': 'power',
@@ -1266,6 +1268,7 @@ const runResourceAction = async (view, operation, item) => {
         }))
     )
         return false;
+    if (state.socket !== socket || inventory.busy) return false;
     inventory.busy = true;
     renderInventory(view);
     try {

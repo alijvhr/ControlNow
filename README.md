@@ -19,6 +19,7 @@ The installed app supports hybrid post-quantum key exchange with ML-KEM and SNTR
 - **Docker → Logs** and **Compose → Logs** use xterm to display ANSI colors and formatting.
 - **Task manager** samples live CPU usage. Container processes use the same CPU capacity as the Docker view when available. Process details also show usage relative to one logical CPU, the scale used for host processes.
 - **Compose → Edit file** opens the project's discovered Compose YAML in the editor. After saving, use the project's Compose actions to apply changes.
+- **Compose → Renew** recreates and starts the project's containers and removes orphan containers after you confirm. **Build** builds the project's images without restarting containers.
 - On Android and in the browser panel, **Overview → Mounted filesystems** shows capacity, usage, and available space for local mounts.
 - **Activity** at the bottom shows app operations and their outcomes. Uploads, downloads, and rsync copies show percentages when the transfer reports progress.
 
