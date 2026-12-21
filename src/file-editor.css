@@ -37,3 +37,19 @@
     color: var(--muted);
     font-size: 12px;
 }
+.source-editor .source-editor-match {
+    background: color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.source-editor .source-editor-match.is-current {
+    background: color-mix(in srgb, var(--warn) 60%, transparent);
+    box-shadow: inset 0 -2px var(--warn);
+}
+.source-editor .source-editor-match-empty::before {
+    position: absolute;
+    block-size: 1em;
+    border-inline-start: 2px dotted var(--warn);
+    content: '';
+}
+.source-editor .source-editor-match-empty.is-current::before {
+    border-inline-start-style: solid;
+}

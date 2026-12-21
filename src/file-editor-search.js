@@ -17,7 +17,7 @@ const editorPosition = (editor, offset) => {
 };
 
 export const mountEditorSearch = (editor, wrapper) => {
-    const bar = document.createElement('div');
+    const bar = wrapper.ownerDocument.createElement('div');
     bar.className = 'source-editor-search';
     bar.setAttribute('role', 'search');
     bar.setAttribute('aria-label', 'Find in file');
@@ -46,6 +46,12 @@ export const mountEditorSearch = (editor, wrapper) => {
     const status = bar.querySelector('output');
     const pressed = (name) => bar.querySelector(`[data-match="${name}"]`).getAttribute('aria-pressed') === 'true';
     let current = null;
+    let markers = [];
+
+    const clearMarkers = () => editor.operation(() => {
+        for (const marker of markers) marker.clear();
+        markers = [];
+    });
 
     const getPattern = () => {
         query.removeAttribute('aria-invalid');
@@ -57,37 +63,56 @@ export const mountEditorSearch = (editor, wrapper) => {
                 pressed('case') ? 'gmu' : 'gimu');
         } catch {
             query.setAttribute('aria-invalid', 'true');
-            status.textContent = 'Invalid regular expression';
             return null;
         }
     };
 
-    const selectMatch = (direction = 0, startAt = null) => {
-        status.textContent = '';
+    const selectMatch = (direction = 0, startAt = null) => editor.operation(() => {
+        clearMarkers();
         const pattern = getPattern();
-        if (!pattern) return;
+        if (!pattern) {
+            status.textContent = query.value ? 'Invalid regular expression' : '';
+            return;
+        }
         const content = editor.getValue('\n');
         const start = startAt ?? textIndex(editor, editor.getCursor(direction < 0 ? 'from' : 'to'));
+        const viewport = editor.getViewport();
+        const visibleStart = textIndex(editor, { line: viewport.from, ch: 0 });
+        const visibleEnd = viewport.to > editor.lastLine() ? content.length + 1 : textIndex(editor, { line: viewport.to, ch: 0 });
+        const visible = [];
         let first, last, target, count = 0;
         for (const match of content.matchAll(pattern)) {
             const candidate = { index: match.index, text: match[0], number: ++count };
             first ??= candidate;
             last = candidate;
+            const end = candidate.index + candidate.text.length;
+            if (candidate.index < visibleEnd && end >= visibleStart) visible.push(candidate);
             if (direction > 0 && !target && candidate.index >= start && candidate.index !== current?.index) target = candidate;
             if (direction < 0 && candidate.index < start) target = candidate;
             if (!direction && candidate.index === current?.index) target = candidate;
         }
-        if (direction) {
-            current = target ?? (direction > 0 ? first : last) ?? null;
-            if (current) {
-                const from = editorPosition(editor, current.index);
-                const to = editorPosition(editor, current.index + current.text.length);
-                editor.setSelection(from, to);
-                editor.scrollIntoView({ from, to }, 24);
+        current = target ?? (direction ? (direction > 0 ? first : last) : null) ?? null;
+        for (const { index, text } of visible) {
+            const from = editorPosition(editor, index);
+            const className = index === current?.index ? 'source-editor-match is-current' : 'source-editor-match';
+            if (text.length) {
+                markers.push(editor.markText(from, editorPosition(editor, index + text.length), { className }));
+            } else {
+                const widget = wrapper.ownerDocument.createElement('span');
+                widget.className = `${className} source-editor-match-empty`;
+                widget.setAttribute('aria-hidden', 'true');
+                markers.push(editor.setBookmark(from, { widget }));
             }
         }
-        status.textContent = count ? (current ? `${current.number} of ${count}` : `${count} matches`) : 'No matches';
-    };
+        if (direction && current) {
+            const from = editorPosition(editor, current.index);
+            const to = editorPosition(editor, current.index + current.text.length);
+            editor.setSelection(from, to);
+            editor.scrollIntoView({ from, to }, 24);
+        }
+        const result = count ? (current ? `${current.number} of ${count}` : `${count} matches`) : 'No matches';
+        if (status.textContent !== result) status.textContent = result;
+    });
 
     const replace = (all) => {
         if (editor.isReadOnly()) return;
@@ -129,6 +154,7 @@ export const mountEditorSearch = (editor, wrapper) => {
         if (bar.hidden) return false;
         current = null;
         bar.hidden = true;
+        clearMarkers();
         editor.refresh();
         editor.focus();
         return true;
@@ -136,6 +162,7 @@ export const mountEditorSearch = (editor, wrapper) => {
 
     const clear = () => {
         current = null;
+        clearMarkers();
         query.value = '';
         query.removeAttribute('aria-invalid');
         replacement.value = '';
@@ -162,6 +189,9 @@ export const mountEditorSearch = (editor, wrapper) => {
 
     query.addEventListener('input', reset);
     editor.on('changes', reset);
+    editor.on('viewportChange', () => {
+        if (!bar.hidden) selectMatch();
+    });
     bar.addEventListener('click', (event) => {
         const toggle = event.target.closest('[data-match]');
         if (toggle) {
