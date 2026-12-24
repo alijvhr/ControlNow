@@ -75,16 +75,28 @@ export async function dnconfigOperation(profile, body, command) {
         throw invalid('Enter a valid Gitea repository token.');
     }
     const input = authenticated && token ? `${token}\n` : undefined;
+    const run = async (script, timeout) => {
+        if (!input) return command(profile, script, timeout);
+        const redact = (value) => value.replaceAll(token, '[redacted]');
+        try {
+            const result = await command(profile, script, timeout, input);
+            return { ...result, output: redact(result.output) };
+        } catch (error) {
+            if (typeof error === 'string') throw redact(error);
+            if (typeof error?.message === 'string') error.message = redact(error.message);
+            throw error;
+        }
+    };
 
     if (action === 'install-defaults') {
         if (!input) throw invalid('Enter a Gitea repository token to install config-ubuntu.');
         const { flag, timeout } = dnconfigSetupItems.systemconfiguration;
-        return command(profile, privilegedShell(`
+        return run(privilegedShell(`
             ${readToken}
             ${bootstrap(flag)}
             ${requireSetupFlag(flag)}
             ${runSetup(`"$tool" ${flag} && CONFIG_TOKEN="$repository_token" "$tool" install config-ubuntu`)}
-        `), timeout, input);
+        `), timeout);
     }
 
     if (action === 'setup') {
@@ -112,6 +124,7 @@ export async function dnconfigOperation(profile, body, command) {
         paths = body.paths.map(filePath);
         if (paths.includes('/')) throw invalid('Choose files or folders below the root.');
     }
+    if (['add', 'new'].includes(action) && !input) throw invalid('Enter a Gitea repository token to add files or folders.');
     if (action === 'show') {
         if (paths.length !== 1) throw invalid('Choose one file to compare.');
         // Both sides as root: the repository copy at HEAD, and the live file (empty when deleted or newly added).
@@ -125,8 +138,8 @@ export async function dnconfigOperation(profile, body, command) {
     const list = paths.map(quote).join(' ');
     if (action === 'reset') {
         const discard = paths.length ? `"$tool" '${repository}' discard ${list} && ` : '';
-        return command(profile, privilegedShell(`${requireExecutable}; ${input ? `${readToken} export CONFIG_TOKEN="$repository_token";` : ''}
-            ${discard}exec "$tool" sync '${repository}'`), 120000, input);
+        return run(privilegedShell(`${requireExecutable}; ${input ? `${readToken} export CONFIG_TOKEN="$repository_token";` : ''}
+            ${discard}exec "$tool" sync '${repository}'`), 120000);
     }
     const args = action === 'new' ? `new '${repository}' ${list}`
         : usesPaths ? `'${repository}' ${action} ${list}`
@@ -136,5 +149,5 @@ export async function dnconfigOperation(profile, body, command) {
         : `${requireExecutable};
             if [ "$(id -u)" -eq 0 ]; then exec "$tool" ${args}; fi
             exec sudo -n -- "$tool" ${args}`;
-    return command(profile, script, 120000, input);
+    return run(script, 120000);
 }

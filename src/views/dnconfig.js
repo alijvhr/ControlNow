@@ -73,19 +73,24 @@ export function mountDnconfig(root, ctx) {
     // The host keeps only ciphertext; another device's copy, or a reset vault, simply fails to open and asks again.
     async function loadToken() {
         const request = scope;
+        const previous = saved;
         try {
-            const { sealed } = await ctx.operate({ action: 'dnconfig.token-read', device: await deviceId() }, { background: true });
+            const device = await deviceId();
+            if (request !== scope) return;
+            const { sealed } = await ctx.operate({ action: 'dnconfig.token-read', device }, { background: true });
             const value = sealed ? await openText(sealed) : '';
-            if (request === scope) saved = value;
+            if (request === scope && previous === saved) saved = value;
         } catch {
             // Enter the token again; a successful operation saves it.
         }
         if (request === scope) render();
     }
 
-    async function saveToken(value) {
-        const sealed = await sealText(value);
-        await ctx.operate({ action: 'dnconfig.token-save', device: await deviceId(), sealed }, { background: true });
+    async function saveToken(value, request) {
+        const [sealed, device] = await Promise.all([sealText(value), deviceId()]);
+        if (request !== scope || !ctx.isConnected()) return;
+        await ctx.operate({ action: 'dnconfig.token-save', device, sealed }, { background: true });
+        if (request !== scope) return;
         saved = value;
         token.value = '';
     }
@@ -186,17 +191,33 @@ export function mountDnconfig(root, ctx) {
             el('option', { value: '', text: 'New repository…' }));
         const name = el('input', { class: 'in', placeholder: 'config-myserver', spellcheck: 'false', autocomplete: 'off' });
         const nameField = el('label', { class: 'fld' }, el('span', { text: 'New repository name' }), name);
+        const pickerToken = el('input', {
+            class: 'in', type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: 512,
+            placeholder: token.value.trim() || saved ? 'Leave blank to use the current token' : 'Enter a Gitea repository token',
+        });
+        const error = el('p', { class: 'error', role: 'alert' });
+        const pickerScope = scope;
         const body = el('div', { class: 'form-col' },
             el('label', { class: 'fld' }, el('span', { text: 'Repository' }), target), nameField,
-            el('form', { class: 'dn-where' }, up, where), list, picked);
+            el('form', { class: 'dn-where' }, up, where), list, picked,
+            el('label', { class: 'fld' }, el('span', { text: 'Gitea repository token' }), pickerToken), error);
         const sheet = ctx.ui.openSheet({
             title: 'Add files to a repository', icon: 'file-plus', size: 'lg', body,
             actions: [{ label: 'Cancel' }, {
                 label: 'Add and push', icon: 'upload', primary: true, onClick: () => {
-                    if (!selected.size) throw new Error('Select files or folders to add.');
                     const repository = target.value || (name.value.trim().startsWith('config-') ? '' : 'config-') + name.value.trim();
-                    if (!dnconfigRepository.test(repository)) throw new Error('Enter a repository name such as config-myserver.');
-                    run(target.value ? 'add' : 'new', repository, [...selected]);
+                    const entered = pickerToken.value.trim();
+                    if (pickerScope !== scope) error.textContent = 'The active host changed. Reopen the file actions.';
+                    else if (!selected.size) error.textContent = 'Select files or folders to add.';
+                    else if (!dnconfigRepository.test(repository)) error.textContent = 'Enter a repository name such as config-myserver.';
+                    else if (!entered && !token.value.trim() && !saved) {
+                        error.textContent = 'Enter a Gitea repository token to add files or folders.';
+                        pickerToken.focus();
+                    } else {
+                        run(target.value ? 'add' : 'new', repository, [...selected], entered);
+                        return;
+                    }
+                    return false;
                 },
             }],
         });
@@ -313,12 +334,12 @@ export function mountDnconfig(root, ctx) {
         return result;
     }
 
-    async function run(action, selection, paths) {
+    async function run(action, selection, paths, pickerToken = '') {
         if (busy || checking || (action !== 'install-defaults' && !detected) || !ctx.isConnected()) return;
         const request = scope;
         const item = action === 'setup' ? selection : undefined;
         const repository = action === 'setup' ? undefined : selection;
-        const typed = token.value.trim();
+        const typed = pickerToken || token.value.trim();
         const repositoryToken = typed || saved || undefined;
         if (action === 'install-defaults' && !repositoryToken) {
             status.textContent = 'Enter a Gitea repository token to install config-ubuntu.';
@@ -362,8 +383,11 @@ export function mountDnconfig(root, ctx) {
                 if (request !== scope) return;
                 if (typed && typed !== saved && dnconfigAuthenticated.includes(action)) {
                     // The token worked: keep it so the next visit does not ask.
-                    await saveToken(typed).catch((error) => { status.textContent = `Token not saved: ${error.message ?? error}`; });
+                    await saveToken(typed, request).catch((error) => {
+                        if (request === scope) status.textContent = `Token not saved: ${error.message ?? error}`;
+                    });
                 }
+                if (request !== scope) return;
                 if (action === 'list') {
                     repositories = [...new Set(result.output.split(/\r?\n/).filter((repo) => dnconfigRepository.test(repo)))];
                     if (!repositories.length) status.textContent = 'No available repositories found.';

@@ -98,6 +98,11 @@ test('dnconfig rejects unknown setup items, invalid repositories, and invalid to
     await assert.rejects(run('install-defaults'), /repository token to install/);
     await assert.rejects(run('add', { repository: 'config-ci', paths: [] }), /up to 500 files/);
     await assert.rejects(run('add', { repository: 'config-ci', paths: ['etc/x'] }), /absolute path/);
+    for (const action of ['add', 'new']) {
+        for (const path of ['/etc/file.conf', '/etc/conf.d']) {
+            await assert.rejects(run(action, { repository: 'config-ci', paths: [path] }), /Gitea repository token/);
+        }
+    }
     await assert.rejects(run('discard', { repository: 'config-ci', paths: ['/etc/../x'] }), /dot segments/);
     await assert.rejects(run('new', { repository: 'config-ci', paths: ['/'] }), /below the root/);
     await assert.rejects(run('reset', { repository: 'config-ci; exit' }), /valid config repository/);
@@ -105,4 +110,16 @@ test('dnconfig rejects unknown setup items, invalid repositories, and invalid to
     await assert.rejects(run('token-read', { device: '../x' }), /device/);
     await assert.rejects(run('token-save', { device: '0f0e0d0c-0b0a-4908-8706-050403020100', sealed: "a.b'; rm" }), /sealed token/);
     await assert.rejects(run('show', { repository: 'config-ci', paths: ['/a', '/b'] }), /one file/);
+});
+
+test('dnconfig redacts a token echoed by the host command', async () => {
+    const token = 'fixture-secret';
+    const body = { action: 'dnconfig.add', repository: 'config-ci', paths: ['/etc/example'], token };
+    const output = `Response for ${token}`;
+    assert.deepEqual(await dnconfigOperation({}, body, async () => ({ output })), { output: 'Response for [redacted]' });
+    await assert.rejects(dnconfigOperation({}, body, async () => { throw output; }),
+        (error) => error === 'Response for [redacted]');
+    await assert.rejects(dnconfigOperation({}, body, async () => {
+        throw Object.assign(new Error(output), { statusCode: 422 });
+    }), { message: 'Response for [redacted]', statusCode: 422 });
 });
