@@ -14,7 +14,8 @@ export const terminal = (profile, cols, rows, receive, { vmName = null, containe
     let activity;
     const handle = (event) => {
         if (event.kind === 'ready') activity?.complete();
-        if (event.kind === 'error' || event.kind === 'closed') activity?.fail();
+        if (event.kind === 'error') activity?.fail(event.message);
+        if (event.kind === 'closed') activity?.fail('The terminal closed before it was ready.');
         receive(event);
     };
     const id = crypto.randomUUID();
@@ -30,7 +31,7 @@ export const terminal = (profile, cols, rows, receive, { vmName = null, containe
             try {
                 await transport.start();
             } catch (error) {
-                activity.fail();
+                activity.fail(error);
                 throw error;
             }
         },

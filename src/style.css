@@ -277,6 +277,11 @@ code {
     padding-block: 8px;
     border-block-end: 1px solid var(--line);
 }
+.activity-error {
+    color: var(--bad);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
 .rail {
     grid-row: 1 / -1;
     grid-column: 1;

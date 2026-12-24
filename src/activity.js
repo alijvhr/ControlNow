@@ -113,7 +113,13 @@ export function startActivity(label) {
             paint();
         },
         complete: () => finish('Complete'),
-        fail: () => finish('Failed'),
+        fail(error) {
+            if (!pending.has(item)) return;
+            const message = typeof error === 'string' ? error : error?.message;
+            const detail = typeof message === 'string' ? message.trim() : '';
+            item.error = detail.length > 8192 ? `…\n${detail.slice(-8192)}` : detail;
+            finish('Failed');
+        },
         cancel: () => finish('Canceled'),
     };
 }
@@ -126,7 +132,7 @@ export async function trackActivity(label, callback) {
         return result;
     } catch (error) {
         if (error?.name === 'AbortError') activity.cancel();
-        else activity.fail();
+        else activity.fail(error);
         throw error;
     }
 }
@@ -152,6 +158,12 @@ function showHistory() {
                 bar.setAttribute('aria-label', item.label);
                 if (item.progress !== undefined) bar.value = item.progress;
                 row.append(bar);
+            }
+            if (item.error) {
+                const detail = document.createElement('div');
+                detail.className = 'activity-error';
+                detail.textContent = item.error;
+                row.append(detail);
             }
             return row;
         }));
