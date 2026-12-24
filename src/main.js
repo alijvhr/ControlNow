@@ -917,10 +917,15 @@ const openVmConsole = (name) => {
 
 const needNative = () =>
     toast('Install ControlNow to connect directly over SSH.');
-const confirmHostKey = (host, port, fingerprint) => {
+const confirmHostKey = (host, port, fingerprint, previous) => {
     const dialog = $('[data-host-trust]');
+    $('#host-trust-title', dialog).textContent = previous ? 'SSH host key changed' : 'Trust this SSH host key?';
     $('[data-trust-host]', dialog).textContent = `${host} (port ${port})`;
+    $('[data-trust-previous]', dialog).hidden = !previous;
+    $('[data-trust-saved-fingerprint]', dialog).textContent = previous;
+    $('[data-trust-warning]', dialog).hidden = !previous;
     $('[data-trust-fingerprint]', dialog).textContent = fingerprint;
+    $('[value="trust"]', dialog).textContent = previous ? 'Replace key and connect' : 'Trust and connect';
     dialog.returnValue = '';
     dialog.showModal();
     return new Promise((resolve) => {
@@ -1016,11 +1021,11 @@ const connect = async () => {
     state.connectionMessage = `Connecting to ${profile.name}…`;
     render();
     try {
-        if (!profile.fingerprint) {
-            const { id, host, port } = profile;
-            const fingerprint = await hostFingerprint(host, port);
-            if (state.socket !== socket) return;
-            const trusted = await confirmHostKey(host, port, fingerprint);
+        const { id, host, port, fingerprint: previous } = profile;
+        const fingerprint = await hostFingerprint(host, port);
+        if (state.socket !== socket) return;
+        if (fingerprint !== previous) {
+            const trusted = await confirmHostKey(host, port, fingerprint, previous);
             if (state.socket !== socket) return;
             if (!trusted) {
                 clearHost('SSH host key was not trusted.');
@@ -1032,7 +1037,7 @@ const connect = async () => {
                     !current ||
                     current.host !== host ||
                     current.port !== port ||
-                    (current.fingerprint && current.fingerprint !== fingerprint)
+                    (current.fingerprint !== previous && current.fingerprint !== fingerprint)
                 ) {
                     throw new Error('The server profile changed. Reconnect to verify its host key.');
                 }

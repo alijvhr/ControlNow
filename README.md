@@ -2,7 +2,7 @@
 
 ControlNow is a local-first SSH workspace. Add a host and connect from the installed app without an account. SSH, SFTP, Docker and Compose, libvirt, Nginx, and UFW run directly from the device to the selected host. The host's SSH fingerprint is checked before credentials are sent.
 
-You can enter a known SHA256 fingerprint when saving a server, or leave it blank and compare the fingerprint shown on first connection with one from your server administrator. Approving it saves the fingerprint to the profile. Connections fail if the server later presents a different key.
+You can enter a known SHA256 fingerprint when saving a server, or leave it blank and compare the fingerprint shown on first connection with one from your server administrator. Approving it saves the fingerprint to the profile. If the server later presents a different key, ControlNow shows both fingerprints and waits for you to verify and approve the replacement before connecting.
 
 Choose **Private key** and leave the key blank to use the current device's SSH agent or standard private-key files in the current user's `.ssh` directory. Load encrypted local keys into the agent before connecting. On devices where the app cannot access an agent or key files, paste a private key into the profile.
 

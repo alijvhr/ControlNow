@@ -597,7 +597,7 @@
                 </div>
             </form>
         </dialog>
-        <dialog class="dlg sm" data-host-trust aria-labelledby="host-trust-title">
+        <dialog class="dlg sm" data-host-trust aria-labelledby="host-trust-title" aria-describedby="host-trust-instructions">
             <form method="dialog">
                 <span class="grab"></span>
                 <div class="dlg-h">
@@ -606,8 +606,10 @@
                 </div>
                 <div class="dlg-b">
                     <p data-trust-host></p>
-                    <p><code data-trust-fingerprint></code></p>
-                    <p class="dim">Compare this fingerprint with one from your server administrator before trusting the key.</p>
+                    <p data-trust-warning hidden>A changed key could mean the server was rebuilt or someone is intercepting the connection.</p>
+                    <p data-trust-previous hidden>Previously trusted fingerprint<br><code data-trust-saved-fingerprint></code></p>
+                    <p>Server fingerprint<br><code data-trust-fingerprint></code></p>
+                    <p class="dim" id="host-trust-instructions">Compare the server fingerprint with one from your server administrator before trusting the key.</p>
                 </div>
                 <div class="dlg-f">
                     <button class="btn" value="cancel" autofocus>Cancel</button>
