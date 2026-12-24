@@ -38,7 +38,26 @@ export const initializeUpdates = async (canCloseFile) => {
     const close = dialog.querySelector('[data-app-updates="close"]');
     const run = dialog.querySelector('[data-app-updates="run"]');
     const status = dialog.querySelector('[data-update-status]');
+    const dot = document.querySelector('[data-update-dot]');
+    const actionLabel = android ? 'Download update' : 'Install update';
     let update = null;
+    let checking;
+
+    const findUpdate = () => checking ??= (android
+        ? androidRelease(version)
+        : check({ timeout: 15000 })).finally(() => { checking = null; });
+
+    const showUpdate = (available) => {
+        update = available;
+        dot.hidden = !update;
+        run.textContent = update ? actionLabel : 'Check for updates';
+    };
+
+    const describeUpdate = () => update
+        ? android
+            ? `ControlNow ${update.version} is available. Download the APK to install it.`
+            : `ControlNow ${update.version} is available. Installing it will close the app.`
+        : 'ControlNow is up to date.';
 
     document.querySelectorAll('[data-update-version]').forEach((node) => {
         node.textContent = `Installed version ${version}`;
@@ -56,7 +75,6 @@ export const initializeUpdates = async (canCloseFile) => {
         if (action === 'close') dialog.close();
         if (action !== 'run' || run.disabled) return;
         run.disabled = close.disabled = true;
-        const actionLabel = android ? 'Download update' : 'Install update';
         try {
             if (update) {
                 if (android) {
@@ -78,6 +96,7 @@ export const initializeUpdates = async (canCloseFile) => {
                         if (event === 'Finished') status.textContent = 'Installing update…';
                     }, { timeout: 120000, restartAfterInstall: true });
                 });
+                showUpdate(null);
                 run.hidden = true;
                 if (platform === 'windows') return;
                 status.textContent = 'Update installed. Restarting ControlNow…';
@@ -89,20 +108,20 @@ export const initializeUpdates = async (canCloseFile) => {
                 return;
             }
             status.textContent = 'Checking for updates…';
-            update = await trackActivity('Check for ControlNow updates', () => android
-                ? androidRelease(version)
-                : check({ timeout: 15000 }));
-            status.textContent = update
-                ? android
-                    ? `ControlNow ${update.version} is available. Download the APK to install it.`
-                    : `ControlNow ${update.version} is available. Installing it will close the app.`
-                : 'ControlNow is up to date.';
+            showUpdate(await trackActivity('Check for ControlNow updates', findUpdate));
+            status.textContent = describeUpdate();
         } catch (error) {
             const message = update ? `Could not ${actionLabel.toLowerCase()}` : 'Could not check for updates';
             status.textContent = `${message}: ${error.message || error}`;
         } finally {
             run.disabled = close.disabled = false;
-            run.textContent = update ? actionLabel : 'Check for updates';
         }
     });
+
+    findUpdate().then((available) => {
+        if (available && !run.disabled) {
+            showUpdate(available);
+            status.textContent = describeUpdate();
+        }
+    }).catch(() => {}); // The manual check reports any connection error.
 };
