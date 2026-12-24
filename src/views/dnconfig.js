@@ -1,4 +1,4 @@
-/* Contract: install dnconfig, run setup items, manage repositories, compare/push/discard changed files and add files on the connected host. */
+/* Contract: install dnconfig, save/change/forget the Gitea token, run setup items, filter and manage repositories, compare/push/discard changed files and add files on the connected host. */
 import CodeMirror from 'codemirror';
 import DiffMatchPatch from 'diff-match-patch';
 import 'codemirror/addon/merge/merge.js';
@@ -20,44 +20,56 @@ const plainPath = (line) => (line.slice(3).startsWith('"') || line.includes(' ->
 
 export function mountDnconfig(root, ctx) {
     const changed = el('div');
-    const installed = el('div');
-    const available = el('div');
+    const repos = el('div');
+    const filter = el('input', { type: 'search', placeholder: 'Filter repositories', 'aria-label': 'Filter repositories', autocomplete: 'off', spellcheck: 'false' });
+    const filterRow = el('div', { class: 'prow dn-filter' }, el('label', { class: 'search' }, icon('search'), filter));
+    const tokenRow = el('div', { class: 'prow' });
+    const tokenSaved = el('div', { class: 'prow', hidden: true });
     const summary = el('div', { class: 'dn-pills' });
     const status = el('p', { class: 'dim', role: 'status' });
     const output = el('pre', { class: 'lines' });
     const outputBox = el('details', { class: 'card dn-box', hidden: true }, el('summary', {}, lbl('terminal', 'Last output')), output);
     const loadCatalog = btn('search', 'Load list');
     const token = el('input', { class: 'in', type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: 512 });
-    const forget = btn('trash-2', 'Forget', { hidden: true, title: 'Remove the saved token from this server' });
+    const forget = btn('trash-2', 'Forget', { title: 'Remove the saved token from this server' });
     forget.addEventListener('click', forgetToken);
+    const change = btn('key-round', 'Change', { title: 'Enter a different token' });
+    change.addEventListener('click', () => {
+        editing = true;
+        render();
+        token.focus();
+    });
+    const cancel = btn('x', 'Cancel');
+    cancel.addEventListener('click', () => {
+        editing = false;
+        token.value = '';
+        render();
+    });
     const setup = btn('download', 'Install dnconfig', {}, 'pri');
     setup.addEventListener('click', () => run('install-defaults'));
+    const hero = el('div', { class: 'prow dn-hero' }, el('div', {}, el('b', { text: 'dnconfig is not installed on this host' }),
+        el('small', { text: 'Installing applies Initial Configuration and the config-ubuntu repository. Enter a Gitea repository token first.' })), setup);
     const setupButtons = Object.entries(dnconfigSetupItems).map(([item, { label }]) => {
         const button = btn('play', label);
         button.addEventListener('click', () => run('setup', item));
         return button;
     });
-    const setupBox = el('details', { class: 'card dn-box' },
-        el('summary', {}, lbl('settings-2', 'Server setup')),
-        el('div', { class: 'prow' }, el('div', {}, el('b', { text: 'dnconfig with Ubuntu defaults' }),
-            el('small', { text: 'Initial Configuration and the config-ubuntu repository.' })), setup),
-        el('div', { class: 'prow dn-setup', hidden: true }, ...setupButtons));
+    const setupBox = el('details', { class: 'card dn-box', hidden: true },
+        el('summary', {}, lbl('settings-2', 'Setup items')),
+        el('div', { class: 'prow dn-setup' }, ...setupButtons));
+    const changedCount = el('span', { class: 'dn-pills' });
     const changedCard = el('div', { class: 'card', hidden: true },
-        el('div', { class: 'sec' }, lbl('file-diff', 'Changes on this server')), changed);
-    const installedCard = el('div', { class: 'card', hidden: true },
-        el('div', { class: 'sec' }, lbl('package', 'Installed repositories')), installed);
-    const availableCard = el('div', { class: 'card', hidden: true },
-        el('div', { class: 'sec' }, lbl('download', 'Available on Gitea'), loadCatalog), available);
+        el('div', { class: 'sec' }, lbl('file-diff', 'Changes on this server'), changedCount), changed);
+    const reposCard = el('div', { class: 'card', hidden: true },
+        el('div', { class: 'sec' }, lbl('package', 'Repositories'), loadCatalog), filterRow, repos);
     root.classList.add('v-view');
     root.append(el('div', { class: 'page' },
         el('div', { class: 'card' },
             el('div', { class: 'sec' }, lbl('settings-2', 'dnconfig'), summary),
-            el('div', { class: 'prow' }, el('label', { class: 'fld' },
-                el('span', { text: 'Gitea repository token (saved encrypted on this server; only this device can open it)' }), token), forget)),
+            tokenSaved, tokenRow, hero),
         status,
         changedCard,
-        installedCard,
-        availableCard,
+        reposCard,
         setupBox,
         outputBox,
     ));
@@ -69,6 +81,7 @@ export function mountDnconfig(root, ctx) {
     let repositories = [];
     let changes = new Map();
     let saved = '';
+    let editing = false;
 
     // The host keeps only ciphertext; another device's copy, or a reset vault, simply fails to open and asks again.
     async function loadToken() {
@@ -92,6 +105,7 @@ export function mountDnconfig(root, ctx) {
         await ctx.operate({ action: 'dnconfig.token-save', device, sealed }, { background: true });
         if (request !== scope) return;
         saved = value;
+        editing = false;
         token.value = '';
     }
 
@@ -282,39 +296,47 @@ export function mountDnconfig(root, ctx) {
     function render() {
         const row = (name, detail, action) => el('div', { class: 'prow' }, el('div', {}, name, detail), action);
         const total = [...changes.values()].reduce((sum, { files }) => sum + files.length, 0);
-        installedCard.hidden = availableCard.hidden = !detected;
+        const query = filter.value.trim().toLowerCase();
+        const match = (repository) => repository.toLowerCase().includes(query);
+        reposCard.hidden = !detected;
         changedCard.hidden = !detected || !changes.size;
-        setupBox.querySelector('.dn-setup').hidden = !detected;
-        if (!detected && !checking) setupBox.open = true;
+        setupBox.hidden = !detected;
+        hero.hidden = detected || checking;
         summary.replaceChildren(...(checking ? [pill('', 'Checking…')]
             : !detected ? [pill('warn', 'Not installed')]
                 : [pill('ok', `${changes.size} installed`), pill(total ? 'warn' : 'ok', total ? `${total} changed` : 'In sync')]));
         setup.disabled = busy || checking;
         token.disabled = busy;
-        token.placeholder = saved ? 'Saved — enter a new token to replace it' : 'Needed to pull, push, install or create';
-        forget.hidden = !saved;
-        forget.disabled = busy;
-        setupButtons.forEach((button) => { button.disabled = busy; });
-        loadCatalog.disabled = busy;
+        token.placeholder = saved ? 'New Gitea repository token' : 'Gitea repository token (to pull, push, install or create)';
+        const entering = !saved || editing;
+        tokenRow.hidden = !entering;
+        tokenSaved.hidden = entering;
+        tokenRow.replaceChildren(el('label', { class: 'fld' }, el('span', { text: 'Gitea repository token (saved encrypted on this server; only this device can open it)' }), token), ...(saved ? [cancel] : []));
+        tokenSaved.replaceChildren(el('div', {}, pill('ok', 'Token saved', 'check'), el('small', { text: 'Encrypted on this server; only this device can open it.' })), change, forget);
+        for (const button of [forget, change, cancel, loadCatalog, ...setupButtons]) button.disabled = busy;
+        changedCount.replaceChildren(...(total ? [pill('warn', `${total} file${total === 1 ? '' : 's'}`)] : []));
         changed.replaceChildren(...[...changes].filter(([, { files }]) => files.length).map(([repository, { files }]) => {
             return el('div', { class: 'dn-group' },
-                el('div', { class: 'dn-file' }, el('b', { class: 'grow', text: repository }), el('div', { class: 'dn-tools' }, ...repoTools(repository, files))),
+                el('div', { class: 'dn-file' }, el('b', { class: 'grow', text: repository }), pill('warn', String(files.length)), el('div', { class: 'dn-tools' }, ...repoTools(repository, files))),
                 files.map((line) => fileRow(repository, line)));
         }));
         if (!changed.children.length) changed.append(empty('check', 'Every file matches its repository.'));
-        installed.replaceChildren(...[...changes].map(([repository, { revision, files }]) => row(
+        const sub = (text, count) => el('div', { class: 'dn-sub' }, text, pill('', String(count)));
+        const installedRows = [...changes].filter(([repository]) => match(repository)).map(([repository, { revision, files }]) => row(
             el('span', { class: 'mono', text: repository }),
             el('small', { text: revision ? `Revision ${revision}` : 'Revision unavailable' }),
             el('div', { class: 'dn-tools' }, pill(files.length ? 'warn' : 'ok', files.length ? `${files.length} changed` : 'Clean'),
-                ...repoTools(repository, files)))));
-        if (!installed.children.length && !busy) installed.append(empty('package', 'No installed repositories.'));
-        available.replaceChildren(...repositories.filter((repo) => !changes.has(repo)).map((repository) => {
+                ...repoTools(repository, files))));
+        const availableRows = repositories.filter((repo) => !changes.has(repo) && match(repo)).map((repository) => {
             const install = btn('plus', 'Install', { disabled: busy, 'aria-label': `Install ${repository}` });
             install.addEventListener('click', () => run('install', repository));
             return row(el('span', { class: 'mono', text: repository }), null, install);
-        }));
-        if (repositories.length && !available.children.length) available.append(empty('check', 'All listed repositories are installed.'));
-        if (!repositories.length) available.append(el('p', { class: 'prow dim', text: 'Load the list to see the repositories your token can read.' }));
+        });
+        repos.replaceChildren(sub('Installed', installedRows.length), ...installedRows);
+        if (!installedRows.length) repos.append(empty('package', query ? 'No installed repository matches.' : 'No installed repositories.'));
+        repos.append(sub('Available on Gitea', availableRows.length), ...availableRows);
+        if (!repositories.length) repos.append(el('p', { class: 'prow dim', text: 'Load the list to see the repositories your token can read.' }));
+        else if (!availableRows.length) repos.append(empty('check', query ? 'No available repository matches.' : 'All listed repositories are installed.'));
         actions();
     }
 
@@ -429,6 +451,7 @@ export function mountDnconfig(root, ctx) {
         }
     }
     loadCatalog.addEventListener('click', () => run('list'));
+    filter.addEventListener('input', render);
 
     return {
         canAdd: () => detected && !busy && !checking,
@@ -473,6 +496,8 @@ export function mountDnconfig(root, ctx) {
             checking = false;
             busy = false;
             token.value = '';
+            filter.value = '';
+            editing = false;
             saved = '';
             repositories = [];
             changes = new Map();

@@ -177,6 +177,11 @@
 .dn-changed { padding-inline-start: 4px; flex-wrap: wrap; }
 .dn-tools { display: flex; gap: 6px; flex-wrap: wrap; }
 .dn-setup { flex-wrap: wrap; }
+.dn-hero { background: var(--card2); }
+.dn-hero .btn { flex: none; }
+.dn-filter { padding-block: 8px; }
+.dn-filter .search { inline-size: 100%; }
+.dn-sub { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-block-start: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--muted); }
 .dn-box > summary { cursor: pointer; padding: 12px 16px; list-style: none; }
 .dn-box > summary::-webkit-details-marker { display: none; }
 .dn-box > summary::after { content: '▸'; float: inline-end; color: var(--muted); }
@@ -186,5 +191,7 @@
     .dn-changed > .grow { flex-basis: 100%; order: -1; }
     .dn-changed + .dn-changed { border-block-start: 1px solid var(--line); padding-block-start: 8px; }
     .dn-tools .btn span { display: none; }
+    .dn-hero { flex-wrap: wrap; }
+    .dn-hero .btn { inline-size: 100%; justify-content: center; }
 }
 .v-view .page > p[role='status']:empty { display: none; }
