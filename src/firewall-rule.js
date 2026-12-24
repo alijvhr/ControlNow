@@ -68,3 +68,50 @@ export const buildUfwRule = (body) => {
     if (toPort) parts.push('port', toPort);
     return `exec 9</etc/ufw; flock -x 9 && ${parts.map((part) => quote(part)).join(' ')}`;
 };
+
+/* Split one exported line into words; understands the single quotes shlex.quote emits (including `'"'"'`) plus double quotes. */
+const words = (line) => {
+    const out = [];
+    let word = null;
+    let mark = null;
+    for (const char of line) {
+        if (mark) {
+            if (char === mark) mark = null;
+            else word += char;
+        } else if (char === "'" || char === '"') {
+            mark = char;
+            word ??= '';
+        } else if (/\s/.test(char)) {
+            if (word !== null) out.push(word);
+            word = null;
+        } else if (char === '\\') {
+            throw fail('Backslashes are not supported');
+        } else word = (word ?? '') + char;
+    }
+    if (mark) throw fail('Unbalanced quote');
+    if (word !== null) out.push(word);
+    return out;
+};
+
+/* Validate one import line (an exported `ufw` expression) and return its arguments. */
+export const parseUfwImportLine = (line) => {
+    if (typeof line !== 'string' || line.length > 4096 || /[\0-\x08\x0b-\x1f\x7f]/.test(line)) throw fail('Invalid rule line');
+    const args = words(line);
+    const rest = args[0] === 'route' ? args.slice(1) : args;
+    if (!ACTIONS.includes(rest[0])) throw fail('Only allow, deny, reject, limit or route rules can be imported');
+    if (args.some((arg) => arg.startsWith('-'))) throw fail('Options are not allowed');
+    return args;
+};
+
+/* Split file text into { line, args } rules or { line, error } rejects; blank and # lines are dropped. */
+export const parseUfwImport = (text) =>
+    String(text).split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#')).map((line) => {
+        try {
+            return { line, args: parseUfwImportLine(line) };
+        } catch (error) {
+            return { line, error: error.message };
+        }
+    });
+
+export const buildUfwImport = (line) =>
+    `exec 9</etc/ufw; flock -x 9 && ufw ${parseUfwImportLine(line).map(quote).join(' ')}`;

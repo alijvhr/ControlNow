@@ -37,6 +37,7 @@ import { mountCronView } from './views/cron.js';
 import { mountProcessesView } from './views/processes.js';
 import { mountNginxLogs } from './views/nginx-logs.js';
 import { mountDnconfig } from './views/dnconfig.js';
+import { parseUfwImport } from './firewall-rule.js';
 import { mountCiView } from './views/ci.js';
 import { mountSshKeys, resolveSshKey } from './ssh-keys.js';
 import {
@@ -482,7 +483,12 @@ const pageSetups = {
         setFab({ icon: 'plus', label: 'Add job', onClick: () => views.cron.openAdd() });
     },
     firewall: () => {
-        setPageActions([refreshAction(), btn('plus', 'Add rule', { 'data-page-act': 'firewall-add' }, 'pri')]);
+        setPageActions([
+            refreshAction(),
+            btn('download', 'Export', { 'data-page-act': 'firewall-export' }),
+            btn('upload', 'Import', { 'data-page-act': 'firewall-import' }),
+            btn('plus', 'Add rule', { 'data-page-act': 'firewall-add' }, 'pri'),
+        ]);
         setFab({ icon: 'plus', label: 'Add rule', onClick: () => openRuleSheet() });
     },
 };
@@ -750,18 +756,18 @@ const applyTerminalFont = (size) => {
     renderTerminalFont();
     fitTerminal();
 };
-const terminalTool = async (tool) => {
-    const socket = activeTerminalSocket();
-    const instance = activeTerminal();
-    if (!instance) return;
-    if (tool === 'snippets') {
-        openTerminalSnippets((command) => {
 const copyTerminalSelection = async (instance) => {
     const text = instance.getSelection();
     if (!text) return toast('Select text in the terminal first.');
     await writeClipboardText(text).then(() => toast('Copied.'), () => toast('Clipboard access was denied.'));
     instance.clearSelection();
 };
+const terminalTool = async (tool) => {
+    const socket = activeTerminalSocket();
+    const instance = activeTerminal();
+    if (!instance) return;
+    if (tool === 'snippets') {
+        openTerminalSnippets((command) => {
             if (activeTerminalSocket() !== socket || !socket.ready || (socket.restartShell && !socket.shellReady)) {
                 toast('Open a shell before inserting a snippet.');
                 return false;
@@ -1718,6 +1724,86 @@ const openRuleSheet = () => {
         },
     });
 };
+const exportRules = async () => {
+    if (!connected()) return;
+    const socket = state.socket;
+    try {
+        const { output } = await operate(selectedProfile(), { action: 'firewall.export' }, { label: 'Export firewall rules' });
+        if (socket !== state.socket) return;
+        const text = output.trim() ? `${output.trim()}\n` : '';
+        const name = `ufw-rules-${selectedProfile().host.replace(/[^\w.-]/g, '_')}.txt`;
+        const download = () => {
+            const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+            const link = el('a', { href: url, download: name, hidden: true });
+            document.body.append(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        };
+        // Native webviews ignore blob downloads, so the app offers Copy; the browser panel can also save the file.
+        ui.openSheet({
+            title: 'Export firewall rules',
+            subtitle: `${text.split('\n').filter(Boolean).length} rules`,
+            icon: 'download',
+            kind: 'full',
+            body: el('pre', { class: 'lines', text: text || 'No rules.' }),
+            actions: [
+                { label: 'Copy', icon: 'copy', onClick: () => writeClipboardText(text).then(() => toast('Copied.')) },
+                ...(native ? [] : [{ label: 'Download', icon: 'download', primary: true, onClick: download }]),
+            ],
+        });
+    } catch (error) {
+        if (socket === state.socket) toast(error.message ?? String(error));
+    }
+};
+/* Paste or load exported rules, review them in the text box, then add each with `ufw`; existing rules stay. */
+const openImportSheet = () => {
+    if (!connected()) return;
+    const socket = state.socket;
+    const text = el('textarea', { class: 'in', rows: '10', spellcheck: 'false', placeholder: 'allow from 0.0.0.0/0 to 0.0.0.0/0 port 443' });
+    const summary = el('p', { class: 'dim' });
+    const picker = el('input', { type: 'file', accept: '.txt,text/plain' });
+    const update = () => {
+        const rules = parseUfwImport(text.value);
+        const rejected = rules.filter((rule) => rule.error);
+        summary.textContent = `${rules.length - rejected.length} rules ready` + (rejected.length ? `, ${rejected.length} rejected: ${rejected[0].line.slice(0, 60)} (${rejected[0].error})` : '');
+    };
+    text.addEventListener('input', update);
+    picker.addEventListener('change', async () => {
+        const [file] = picker.files;
+        if (!file) return;
+        if (file.size > 1024 * 1024) return toast('Rules file exceeds 1 MiB.');
+        text.value = await file.text();
+        update();
+    });
+    update();
+    const body = el('div', { class: 'form-col' }, el('label', { class: 'fld' }, el('span', { text: 'Rules file' }), picker),
+        el('label', { class: 'fld' }, el('span', { text: 'Rules, one ufw rule per line' }), text), summary);
+    openForm({
+        title: 'Import firewall rules',
+        icon: 'upload',
+        body,
+        label: 'Import',
+        onSubmit: async () => {
+            const rules = parseUfwImport(text.value);
+            if (!rules.length) throw new Error('Enter at least one rule.');
+            const results = [];
+            for (const { line, error } of rules) {
+                if (socket !== state.socket) break;
+                if (error) { results.push(`FAILED  ${line}\n        ${error}`); continue; }
+                try {
+                    const { output } = await operate(selectedProfile(), { action: 'firewall.import', rule: line }, { label: 'Import firewall rule' });
+                    results.push(`${/Skipping/.test(output) ? 'SKIPPED' : 'ADDED  '} ${line}`);
+                } catch (failure) {
+                    results.push(`FAILED  ${line}\n        ${failure.message ?? failure}`);
+                }
+            }
+            if (socket !== state.socket) return;
+            showOutput('Import firewall rules', results.join('\n'), { subtitle: `${results.filter((row) => row.startsWith('ADDED')).length} added` });
+            loadInventory('firewall');
+        },
+    });
+};
 const openEditRuleSheet = async (item, args) => {
     if (!connected()) return;
     const socket = state.socket;
@@ -1980,6 +2066,8 @@ const pageActs = {
     'nginx-ssl': openSslSheet,
     'nginx-new': openNewSiteSheet,
     'firewall-add': openRuleSheet,
+    'firewall-export': exportRules,
+    'firewall-import': openImportSheet,
     'cron-add': () => views.cron.openAdd(),
 };
 const openServerSwitcher = () => {

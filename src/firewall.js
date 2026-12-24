@@ -1,18 +1,7 @@
-/* Edit one numbered UFW rule in place using the host's UFW parser and backend. */
-export const UFW_RULE_EDITOR = String.raw`
-import gettext
-import json
-import os
-import re
+/* Python run on the host through UFW's own parser: edit one numbered rule, or export all rules. */
+/* Shared helper: render a UFW rule object as the argument string `ufw` accepts. */
+const UFW_EXPRESSION = String.raw`
 import shlex
-import shutil
-import sys
-
-from ufw.common import UFWError
-from ufw.frontend import UFWFrontend, parse_command
-from ufw.util import create_lock, release_lock
-
-gettext.install('ufw')
 
 
 def expression(rule):
@@ -40,7 +29,24 @@ def expression(rule):
     if rule.comment:
         args += ['comment', rule.get_comment()]
     return ' '.join(map(shlex.quote, args))
+`;
 
+export const UFW_RULE_EDITOR = String.raw`
+import gettext
+import json
+import os
+import re
+import shutil
+import sys
+
+from ufw.common import UFWError
+from ufw.frontend import UFWFrontend, parse_command
+from ufw.util import create_lock, release_lock
+
+gettext.install('ufw')
+
+
+${UFW_EXPRESSION}
 
 def edit(backend, current, previous, draft):
     if expression(current) != previous:
@@ -117,5 +123,27 @@ try:
     finally:
         release_lock(lock)
 except (UFWError, ValueError, OSError) as exc:
+    sys.exit(str(exc))
+`;
+
+/* Print one `ufw` rule expression per line for every user rule, IPv4 then IPv6 (kept explicit, never merged). */
+export const UFW_RULE_EXPORT = String.raw`
+import gettext
+import os
+import shutil
+import sys
+
+from ufw.common import UFWError
+from ufw.frontend import UFWFrontend
+
+${UFW_EXPRESSION}
+gettext.install('ufw')
+
+try:
+    sys.argv[0] = os.path.realpath(shutil.which('ufw') or '/usr/sbin/ufw')
+    backend = UFWFrontend(False).backend
+    for rule in backend.rules + backend.rules6:
+        print(expression(rule))
+except (UFWError, OSError) as exc:
     sys.exit(str(exc))
 `;

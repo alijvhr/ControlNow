@@ -1,6 +1,6 @@
 /* Contract: validate panel operations and dispatch host commands through the selected transport. */
-import { UFW_RULE_EDITOR } from './firewall.js';
-import { buildUfwRule } from './firewall-rule.js';
+import { UFW_RULE_EDITOR, UFW_RULE_EXPORT } from './firewall.js';
+import { buildUfwImport, buildUfwRule } from './firewall-rule.js';
 import { systemdOperation } from './systemd-operations.js';
 import { cronOperation } from './cron-operations.js';
 import { nginxLogFiles } from './nginx-log-files.js';
@@ -519,6 +519,9 @@ async function dispatch(profile, body, { command, files }) {
             throw fail('Enter a single UFW rule.');
         return command(profile, `${editor} ${quote(body.previous)} ${quote(body.expression)}`);
     }
+    if (action === 'firewall.export')
+        return command(profile, `exec 9</etc/ufw; flock -x 9 && /usr/bin/python3 -I -c ${quote(UFW_RULE_EXPORT)}`);
+    if (action === 'firewall.import') return command(profile, buildUfwImport(body.rule));
     if (action === 'firewall.allow') return command(profile, buildUfwRule(body));
     if (action === 'firewall.delete') {
         const port = Number(body.port);

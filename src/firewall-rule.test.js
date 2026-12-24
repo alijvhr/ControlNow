@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildUfwRule } from './firewall-rule.js';
+import { buildUfwImport, buildUfwRule, parseUfwImport } from './firewall-rule.js';
 
 const lock = "exec 9</etc/ufw; flock -x 9 && ";
 test('builds the simple port rule and the full form with quoting', () => {
@@ -19,4 +19,21 @@ test('rejects invalid fields', () => {
         { to_port: '80:70', protocol: 'tcp' }, { to_port: '80:90' }, { to_port: '80,81', protocol: 'any' },
     ]) assert.throws(() => buildUfwRule(bad), undefined, JSON.stringify(bad));
     assert.ok(buildUfwRule({ from: '::1' }));
+});
+
+test('parses exported lines, skips blanks and comments, and rejects non-rules', () => {
+    const [route, comment, ...bad] = parseUfwImport(
+        "# saved\n\nroute allow in on br-+ from 0.0.0.0/0 to 0.0.0.0/0\nallow from ::/0 to ::/0 port 80 comment 'it'\"'\"'s; ok'\n" +
+        "delete allow 22\nallow 'unterminated\n--force allow 22\nallow --dry-run\nenable\nallow \\x",
+    );
+    assert.deepEqual(route.args, ['route', 'allow', 'in', 'on', 'br-+', 'from', '0.0.0.0/0', 'to', '0.0.0.0/0']);
+    assert.equal(comment.args.at(-1), "it's; ok");
+    assert.equal(bad.length, 6);
+    assert.ok(bad.every((item) => item.error && !item.args), JSON.stringify(bad));
+});
+
+test('builds a quoted import command that never passes the raw line to the shell', () => {
+    assert.equal(buildUfwImport("allow to any port 80 comment 'a; id'"), `${lock}ufw 'allow' 'to' 'any' 'port' '80' 'comment' 'a; id'`);
+    assert.throws(() => buildUfwImport('allow 22; reboot\u0000'));
+    assert.throws(() => buildUfwImport('reset'));
 });
