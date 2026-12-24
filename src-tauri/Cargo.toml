@@ -4,7 +4,8 @@ version = "1.24.2"
 edition = "2024"
 
 [lib]
-crate-type = ["staticlib", "cdylib", "rlib"]
+# cdylib for Android, rlib for the desktop binary; no iOS build, so no staticlib.
+crate-type = ["cdylib", "rlib"]
 
 [[bin]]
 name = "controlnow"
@@ -42,3 +43,10 @@ tauri-plugin-updater = { version = "2", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-biometric = { version = "2.5.0", optional = true }
+
+# Full debug info made each dev build of this crate ~1.7 GB; line tables keep usable backtraces.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
