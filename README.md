@@ -33,7 +33,7 @@ Open **Shell** from a running Docker container to give it a separate tab. Contai
 
 Each tab handles xterm colors, keyboard arrows, and the on-screen arrow buttons. Use the font size controls on the terminal toolbar to adjust text on the current device. Use **Snippets** to save, edit, delete, or insert a single-line command. Snippets are stored on the current device. Insertion leaves the command at the prompt for review before pressing Enter.
 
-Drag with a mouse, or touch and hold then drag, to select text in the terminal and Docker logs. Use **Copy** to copy the selection. In Docker logs, **Copy** copies the displayed log when there is no selection. In the terminal, **Ctrl+C** copies selected text and **Ctrl+V** pastes. To interrupt a running command, toggle the terminal's on-screen **Ctrl** button and press **C**.
+Drag with a mouse, or touch and hold then drag, to select text in the terminal and Docker logs. On touch screens, drag the handles at either end of the terminal selection to adjust it, then tap the floating **Copy** button; tapping elsewhere clears it. Use **Copy** to copy the selection. In Docker logs, **Copy** copies the displayed log when there is no selection. In the terminal, **Ctrl+C** copies selected text and **Ctrl+V** pastes. To interrupt a running command, toggle the terminal's on-screen **Ctrl** button and press **C**.
 
 Use **Paste** in the terminal toolbar to insert text from the system clipboard. When the browser blocks direct clipboard access, paste into the dialog using the keyboard or touch menu, then choose **Paste**.
 

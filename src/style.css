@@ -1677,6 +1677,7 @@ p.empty {
     padding: 6px;
 }
 .terminal-surface {
+    position: relative;
     block-size: 100%;
     -webkit-text-size-adjust: none;
     text-size-adjust: none;
@@ -1701,6 +1702,51 @@ p.empty {
 }
 .term .xterm-viewport::-webkit-scrollbar-thumb:hover {
     background: var(--term-scroll-hover);
+}
+/* xterm re-renders rows when the selection changes; a touch that started on a removed row loses its move and end events. */
+.terminal-surface .xterm-rows {
+    pointer-events: none;
+}
+/* Touch selection handles and Copy button drawn over the canvas selection. */
+.term-selection-ui {
+    position: absolute;
+    inset: 0;
+    direction: ltr;
+    pointer-events: none;
+    z-index: 5;
+}
+.term-selection-ui > * {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    pointer-events: auto;
+}
+.term-handle {
+    inline-size: 28px;
+    block-size: 28px;
+    margin-inline-start: -14px;
+    touch-action: none;
+}
+.term-handle::before {
+    content: '';
+    display: block;
+    inline-size: 14px;
+    block-size: 14px;
+    margin: 7px;
+    border-radius: 0 50% 50% 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--on-accent);
+}
+.term-handle-end::before {
+    border-radius: 50% 0 50% 50%;
+}
+.term-copy {
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font: 600 14px var(--mono);
+    box-shadow: var(--shadow);
 }
 /* The extra key row is for touch keyboards only. */
 .xkeys {

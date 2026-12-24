@@ -756,6 +756,12 @@ const terminalTool = async (tool) => {
     if (!instance) return;
     if (tool === 'snippets') {
         openTerminalSnippets((command) => {
+const copyTerminalSelection = async (instance) => {
+    const text = instance.getSelection();
+    if (!text) return toast('Select text in the terminal first.');
+    await writeClipboardText(text).then(() => toast('Copied.'), () => toast('Clipboard access was denied.'));
+    instance.clearSelection();
+};
             if (activeTerminalSocket() !== socket || !socket.ready || (socket.restartShell && !socket.shellReady)) {
                 toast('Open a shell before inserting a snippet.');
                 return false;
@@ -767,12 +773,7 @@ const terminalTool = async (tool) => {
         });
         return;
     }
-    if (tool === 'copy') {
-        const text = instance.getSelection();
-        if (!text) return toast('Select text in the terminal first.');
-        await writeClipboardText(text).then(() => toast('Copied.'), () => toast('Clipboard access was denied.'));
-        return;
-    }
+    if (tool === 'copy') return copyTerminalSelection(instance);
     if (tool === 'paste') {
         const dialog = $('[data-terminal-paste]');
         let text = await readClipboardText().catch(() => null);
@@ -809,7 +810,7 @@ const fitTerminal = () => {
     if (socket.terminal.options.fontSize !== terminalFont) socket.terminal.options.fontSize = terminalFont;
     if (!socket.terminal.element) {
         socket.terminal.open(socket.element);
-        socket.unbindSelection = bindTouchSelection(socket.terminal, socket.element);
+        socket.unbindSelection = bindTouchSelection(socket.terminal, socket.element, () => copyTerminalSelection(socket.terminal));
         clearMobileTerminalInput(socket.terminal);
     }
     socket.fit.fit();
