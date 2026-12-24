@@ -21,12 +21,12 @@ The installed app supports hybrid post-quantum key exchange with ML-KEM and SNTR
 - **Task manager** samples live CPU usage. Container processes use the same CPU capacity as the Docker view when available. Process details also show usage relative to one logical CPU, the scale used for host processes.
 - **Compose → Edit file** opens the project's discovered Compose YAML in the editor. After saving, use the project's Compose actions to apply changes.
 - **Compose → Renew** recreates and starts the project's containers and removes orphan containers after you confirm. **Build** builds the project's images without restarting containers.
-- On Android and in the browser panel, **Overview → Mounted filesystems** shows capacity, usage, and available space for local mounts.
+- **Overview → Mounted filesystems** shows capacity, usage, and available space for local mounts.
 - **Activity** at the bottom shows app operations and their outcomes. Uploads, downloads, and rsync copies show percentages when the transfer reports progress.
 
 ## Terminal
 
-On desktop, connecting opens **Terminal**. Select **Disconnect** before choosing another server in the same instance. Run another instance to keep multiple servers connected at once.
+Connecting opens **Overview**. On desktop, select **Disconnect** before choosing another server in the same instance. Run another instance to keep multiple servers connected at once.
 
 Open the terminal’s **+** menu and choose **New host shell** for another host tab, **New tmux session** to start a persistent session, or **Attach to tmux** to pick a live session that is not already open in ControlNow. Closing a tmux tab detaches it so you can reopen it later. The host needs tmux installed, and tmux tabs in the browser panel require ControlNow Server 1.6.0 or later.
 

@@ -2155,9 +2155,6 @@ a.btn {
         padding: 6px 0 calc(8px + var(--safe-bottom));
         padding-inline: max(4px, var(--safe-left)) max(4px, var(--safe-right));
     }
-    .app[data-desktop] .bnav {
-        grid-template-columns: repeat(4, 1fr);
-    }
     .bnav button {
         display: flex;
         flex-direction: column;

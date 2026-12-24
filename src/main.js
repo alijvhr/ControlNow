@@ -52,7 +52,6 @@ import {
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const desktop = native && /Linux|Windows/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
-const workspaceHome = desktop ? 'terminal' : 'host';
 const state = {
     profiles: [],
     sshKeys: [],
@@ -109,7 +108,6 @@ const inventories = {
 const connected = () => Boolean(state.active && state.socket?.ready);
 const visibleView = (view) =>
     !(view === 'servers' && (panelMode || (desktop && state.socket))) &&
-    !(desktop && view === 'host') &&
     (view !== 'ci' || state.ci) &&
     (['servers', 'prefs'].includes(view) || connected());
 const selectedProfile = () =>
@@ -953,7 +951,7 @@ const connect = async () => {
         renderTerminalTabs();
         state.connectionMessage = `Connected to ${profile.name}.`;
         render();
-        const view = state.pendingView ?? workspaceHome;
+        const view = state.pendingView ?? 'host';
         state.pendingView = null;
         if (view === 'docker') views.docker?.setProject?.(null);
         showView(view);
@@ -2023,7 +2021,7 @@ const openSync = () => {
     $('[data-login-error]').textContent = '';
     $('[data-sync-dialog]').showModal();
 };
-const selectProfile = async (profile, view = workspaceHome) => {
+const selectProfile = async (profile, view = 'host') => {
     if (!native) return needNative();
     if (state.active !== profile.id) {
         if (desktop && state.socket) return toast('Disconnect SSH before connecting to another server.');
@@ -2266,7 +2264,7 @@ document.addEventListener('click', async (event) => {
         if (button.dataset.view === 'docker') views.docker?.setProject?.(null);
         showView(button.dataset.view);
     }
-    if (button.matches('[data-home]')) showView(connected() ? workspaceHome : 'servers');
+    if (button.matches('[data-home]')) showView(connected() ? 'host' : 'servers');
     if (button.matches('[data-panel-restart-shell]')) state.socket?.restartShell?.();
     if (button.matches('[data-terminal-tab]')) activateTerminal(terminalTabs()[Number(button.dataset.terminalTab)]);
     if (button.matches('[data-terminal-close]')) closeTerminalTab(terminalTabs()[Number(button.dataset.terminalClose)]);
