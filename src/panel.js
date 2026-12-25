@@ -57,10 +57,17 @@ export function panelTerminal(cols, rows, receive, { vmName, containerId, tmuxId
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let remaining = '';
         let closed = false;
+        // The server sends a heartbeat every 15 seconds. Ticks pause with a suspended page, so waking up is not a timeout.
+        let silent = 0;
+        const watchdog = setInterval(() => {
+            silent += 1;
+            if (silent > 4) reader.cancel().catch(() => {});
+        }, 15000);
         try {
             while (!controller.signal.aborted) {
                 const { done, value } = await reader.read();
                 if (done) break;
+                silent = 0;
                 const lines = (remaining + value).split('\n');
                 remaining = lines.pop();
                 for (const line of lines) {
@@ -73,8 +80,9 @@ export function panelTerminal(cols, rows, receive, { vmName, containerId, tmuxId
         } catch (error) {
             if (!controller.signal.aborted) receive({ kind: 'error', message: error.message });
         } finally {
+            clearInterval(watchdog);
             reader.releaseLock();
-            if (!closed && !controller.signal.aborted) receive({ kind: 'closed' });
+            if (!closed && !controller.signal.aborted) receive({ kind: 'closed', lost: true });
             controller.abort();
         }
     };

@@ -82,7 +82,8 @@ fn config() -> Arc<client::Config> {
         .extend([mac::HMAC_SHA1_ETM, mac::HMAC_SHA1]);
     Arc::new(client::Config {
         preferred,
-        keepalive_interval: Some(Duration::from_secs(20)),
+        // Detect a silently dropped connection within a minute.
+        keepalive_interval: Some(Duration::from_secs(10)),
         keepalive_max: 3,
         ..Default::default()
     })
@@ -686,6 +687,17 @@ pub async fn files(profile: &Profile, request: FileAction) -> Result<FileResult>
     })
 }
 
+/// A channel that stops without one of these messages lost its connection.
+pub fn ends_channel(message: &ChannelMsg) -> bool {
+    matches!(
+        message,
+        ChannelMsg::Eof
+            | ChannelMsg::Close
+            | ChannelMsg::ExitStatus { .. }
+            | ChannelMsg::ExitSignal { .. }
+    )
+}
+
 pub async fn terminal_channel(
     profile: &Profile,
     cols: u32,
@@ -843,6 +855,9 @@ mod tests {
             data: &[u8],
             session: &mut russh::server::Session,
         ) -> std::result::Result<(), Self::Error> {
+            if data == b"drop connection" {
+                return Err(russh::Error::Disconnect);
+            }
             assert_eq!(data, b"fixture input\n");
             session.data(channel, &b"input received\n"[..])?;
             session.exit_status_request(channel, 0)?;
@@ -930,6 +945,23 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(result.unwrap(), "input received");
+        for (input, ends) in [("fixture input\n", true), ("drop connection", false)] {
+            let (_session, mut channel) =
+                terminal_channel(&profile, 80, 24, None, None, None, false)
+                    .await
+                    .unwrap();
+            channel.data(input.as_bytes()).await.unwrap();
+            let ended = tokio::time::timeout(Duration::from_secs(5), async {
+                let mut ended = false;
+                while let Some(message) = channel.wait().await {
+                    ended |= ends_channel(&message);
+                }
+                ended
+            })
+            .await
+            .unwrap();
+            assert_eq!(ended, ends, "{input}");
+        }
 
         let home = std::env::temp_dir().join(Uuid::new_v4().to_string());
         std::fs::create_dir_all(home.join(".ssh")).unwrap();

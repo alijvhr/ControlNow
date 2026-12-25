@@ -18,13 +18,14 @@ enum Input {
     Resize { cols: u32, rows: u32 },
 }
 
+/// `Closed.lost`: the connection dropped, as opposed to the remote shell ending.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Event {
     Ready,
     Output { data: String },
     Error { message: String },
-    Closed,
+    Closed { lost: bool },
 }
 
 #[derive(Serialize)]
@@ -166,10 +167,14 @@ async fn ssh_start(
     }
     tauri::async_runtime::spawn(async move {
         let target = (vm_name, container_id, tmux_id, independent.unwrap_or(false));
-        if let Err(message) = terminal(profile, cols, rows, target, &events, rx).await {
-            events.send(Event::Error { message }).ok();
-        }
-        events.send(Event::Closed).ok();
+        let lost = match terminal(profile, cols, rows, target, &events, rx).await {
+            Ok(lost) => lost,
+            Err(message) => {
+                events.send(Event::Error { message }).ok();
+                false
+            }
+        };
+        events.send(Event::Closed { lost }).ok();
         active.lock().await.remove(&id);
     });
     Ok(())
@@ -182,37 +187,43 @@ async fn terminal(
     target: (Option<String>, Option<String>, Option<String>, bool),
     events: &Channel<Event>,
     mut input: mpsc::Receiver<Input>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let (vm_name, container_id, tmux_id, independent) = target;
     let (_session, mut channel) = tokio::select! {
         result = tokio::time::timeout(Duration::from_secs(20), ssh::terminal_channel(&profile, cols, rows, vm_name.as_deref(), container_id.as_deref(), tmux_id.as_deref(), independent)) =>
             result.map_err(|_| "The terminal connection timed out.".to_string())??,
-        _ = input.recv() => return Ok(()),
+        _ = input.recv() => return Ok(false),
     };
     events.send(Event::Ready).map_err(ssh::error)?;
+    let mut ended = false;
     loop {
         tokio::select! {
-            next = input.recv() => match next {
-                Some(Input::Text { input }) if input.len() <= 1024 * 1024 =>
-                    channel.data(input.as_bytes()).await.map_err(ssh::error)?,
-                Some(Input::Binary { input }) if input.len() <= 1024 * 1024 =>
-                    channel.data(input.as_slice()).await.map_err(ssh::error)?,
-                Some(Input::Resize { cols, rows }) =>
-                    channel.window_change(cols.clamp(1, 500), rows.clamp(1, 500), 0, 0).await.map_err(ssh::error)?,
-                Some(_) => return Err("Terminal input exceeded 1 MiB.".into()),
-                None => break,
+            next = input.recv() => {
+                let sent = match next {
+                    Some(Input::Text { input }) if input.len() <= 1024 * 1024 =>
+                        channel.data(input.as_bytes()).await,
+                    Some(Input::Binary { input }) if input.len() <= 1024 * 1024 =>
+                        channel.data(input.as_slice()).await,
+                    Some(Input::Resize { cols, rows }) =>
+                        channel.window_change(cols.clamp(1, 500), rows.clamp(1, 500), 0, 0).await,
+                    Some(_) => return Err("Terminal input exceeded 1 MiB.".into()),
+                    None => break,
+                };
+                if sent.is_err() {
+                    return Ok(!ended);
+                }
             },
             message = channel.wait() => match message {
                 Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) =>
                     events.send(Event::Output { data: STANDARD.encode(data) }).map_err(ssh::error)?,
                 Some(ChannelMsg::Failure) => return Err("The target rejected the terminal request.".into()),
-                None => break,
-                _ => {},
+                Some(message) => ended |= ssh::ends_channel(&message),
+                None => return Ok(!ended),
             },
         }
     }
     channel.close().await.ok();
-    Ok(())
+    Ok(false)
 }
 
 #[tauri::command]

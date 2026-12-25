@@ -3,6 +3,7 @@ import './style.css';
 import '@xterm/xterm/css/xterm.css';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { canReconnect, nextAttempt, reconnectDelay } from './reconnect.js';
 import { createFileEditor, editorMode } from './file-editor.js';
 import { manageDetachedFiles } from './detached-files.js';
 import './external-links.js';
@@ -123,14 +124,14 @@ const renderConnection = () => {
     $('[data-app]').toggleAttribute('data-connected', connected());
     $('[data-disconnect]').hidden = panelMode || !state.socket;
     const profile = selectedProfile();
-    const tone = connected() ? 'ok' : state.socket ? 'warn' : '';
+    const tone = connected() && !state.socket.lost ? 'ok' : state.socket ? 'warn' : '';
     $$('[data-server-dot]').forEach((dot) => {
         dot.className = `dot ${tone}`.trim();
     });
     $$('[data-server-name]').forEach((name) => {
         name.textContent = profile?.name ?? 'No server';
     });
-    $('[data-server-status]').textContent = !profile ? '' : connected() ? 'connected' : state.socket ? 'connecting…' : 'offline';
+    $('[data-server-status]').textContent = !profile ? '' : state.socket?.reconnect ? 'reconnecting…' : state.socket?.lost ? 'connection lost' : connected() ? 'connected' : state.socket ? 'connecting…' : 'offline';
     $('[data-server-address]').textContent = profile ? `${profile.username}@${profile.host}` : '';
     const status = $('[data-server-connection]');
     if (status.textContent !== state.connectionMessage)
@@ -615,6 +616,7 @@ const disposeShell = (socket) => {
     socket.disposed = true;
     socket.tabs?.forEach(disposeShell);
     clearTimeout(socket.idleTimer);
+    clearTimeout(socket.reconnect?.timer);
     clearInterval(socket.inventoryTimer);
     if (state.parkedShells.get(socket.profile.id) === socket) state.parkedShells.delete(socket.profile.id);
     socket.close?.().catch(() => {});
@@ -654,6 +656,36 @@ const clearHost = (message = '', retainShell = false) => {
     showView(panelMode ? 'prefs' : 'servers');
     render();
 };
+/* Start a shell again after its connection dropped. Returns whether another attempt is scheduled. */
+const reconnectShell = (socket, start, lost) => {
+    const retrying = Boolean(socket.reconnect);
+    socket.reconnect = null;
+    if (!lost && !retrying) return false;
+    const { terminal } = socket;
+    if (lost) {
+        socket.lost = true;
+        // The dropped program could not restore the terminal modes it had set.
+        // Saving the cursor first keeps its place when the normal screen is already active.
+        terminal.write(`\x1b7\x1b[?1049l\x1b[?1;1000;1002;1003;1006;2004l\x1b[!p`);
+    }
+    if (!canReconnect(socket.error)) return false;
+    socket.attempts = nextAttempt(socket.attempts, lost ? Date.now() - socket.readyAt : 0);
+    const seconds = reconnectDelay(socket.attempts);
+    terminal.writeln(`\r\nConnection lost. Reconnecting in ${seconds} s (attempt ${socket.attempts})…`);
+    socket.reconnect = { start, timer: setTimeout(start, seconds * 1000) };
+    return true;
+};
+const shellReady = (socket) => {
+    clearTimeout(socket.reconnect?.timer);
+    Object.assign(socket, { ready: true, shellReady: true, starting: false, lost: false, reconnect: null, readyAt: Date.now() });
+};
+const reconnectNow = () => [state.socket, ...state.parkedShells.values()]
+    .flatMap((socket) => socket ? [socket, ...socket.tabs] : [])
+    .forEach((socket) => socket.reconnect?.start());
+window.addEventListener('online', reconnectNow);
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) reconnectNow();
+});
 const sendTerminalInput = (socket, input) => {
     if (!socket?.ready || socket.disposed) return;
     if (socket.restartShell && !socket.shellReady) return;
@@ -835,27 +867,37 @@ const openTerminalTab = async (title, target, command) => {
     const receive = (event) => {
         if (socket.disposed) return;
         if (event.kind === 'ready') {
-            socket.ready = true;
+            const firstConnection = !socket.readyAt;
+            shellReady(socket);
             sendTerminalInput(socket, { kind: 'resize', cols: socket.terminal.cols, rows: socket.terminal.rows });
-            if (command) sendTerminalInput(socket, { kind: 'text', input: `${command}\r` });
+            if (command && firstConnection) sendTerminalInput(socket, { kind: 'text', input: `${command}\r` });
         } else if (event.kind === 'output') {
             socket.terminal.write(Uint8Array.from(atob(event.data), (byte) => byte.charCodeAt(0)));
         } else if (event.kind === 'error') {
+            socket.error = event.message;
             socket.terminal.writeln(`\r\n${event.message}`);
         } else if (event.kind === 'closed') {
-            socket.ready = false;
+            Object.assign(socket, { ready: false, shellReady: false, starting: false });
+            if (reconnectShell(socket, start, event.lost)) return;
             socket.tmuxId = null;
             socket.terminal.writeln('\r\nShell closed.');
         }
     };
-    Object.assign(socket, nativeTerminal(host.profile, socket.terminal.cols, socket.terminal.rows, receive, target));
-    try {
-        await socket.start();
-        if (socket.disposed) await socket.close();
-    } catch (error) {
-        socket.tmuxId = null;
-        if (!socket.disposed) socket.terminal.writeln(`\r\n${error.message ?? String(error)}`);
-    }
+    const start = async () => {
+        if (socket.disposed || socket.starting || socket.shellReady) return;
+        clearTimeout(socket.reconnect?.timer);
+        socket.starting = true;
+        socket.error = null;
+        try {
+            Object.assign(socket, nativeTerminal(host.profile, socket.terminal.cols, socket.terminal.rows, receive, target));
+            await socket.start();
+            if (socket.disposed) await socket.close();
+        } catch (error) {
+            receive({ kind: 'error', message: error.message ?? String(error) });
+            receive({ kind: 'closed' });
+        }
+    };
+    await start();
 };
 const tmuxSessionIsOpen = (host, session) =>
     [host, ...state.parkedShells.values()].some((socket) => {
@@ -973,10 +1015,16 @@ const connect = async () => {
         if (socket.disposed) return;
         if (event.kind === 'ready') {
             const firstConnection = !socket.ready;
-            socket.ready = true;
-            socket.shellReady = true;
-            socket.starting = false;
+            const restored = socket.lost;
+            shellReady(socket);
             if (firstConnection) showWorkspace(socket);
+            else if (restored && state.socket === socket) {
+                state.connectionMessage = `Reconnected to ${profile.name}.`;
+                toast(state.connectionMessage);
+                render();
+                refreshInventories();
+            }
+            if (state.socket === socket) renderTerminalTabs();
             fitTerminal();
             sendTerminalInput(socket, { kind: 'resize', cols: socket.terminal.cols, rows: socket.terminal.rows });
             socket.onShellReady?.();
@@ -991,8 +1039,18 @@ const connect = async () => {
                 socket.shellReady = false;
                 socket.starting = false;
                 socket.onShellReady = null;
-                socket.terminal.writeln('\r\nShell closed.');
-                if (state.socket === socket) renderTerminalTabs();
+                const retrying = reconnectShell(socket, restartShell, event.lost);
+                if (!retrying) socket.terminal.writeln('\r\nShell closed.');
+                if (state.socket !== socket) return;
+                if (event.lost) {
+                    state.connectionMessage = `Connection to ${profile.name} lost.${retrying ? ' Reconnecting…' : ''}`;
+                    toast(state.connectionMessage);
+                } else if (socket.lost && !retrying) {
+                    state.connectionMessage = socket.error || `Could not reconnect to ${profile.name}.`;
+                    toast(state.connectionMessage);
+                }
+                render();
+                renderTerminalTabs();
             } else if (state.socket === socket) {
                 clearHost(socket.error || `Connection to ${profile.name} closed.`);
             } else {
@@ -1004,7 +1062,8 @@ const connect = async () => {
     state.socket = socket;
     activateTerminal(socket, false);
     const restartShell = async () => {
-        if (socket.starting || socket.shellReady) return;
+        if (socket.disposed || socket.starting || socket.shellReady) return;
+        clearTimeout(socket.reconnect?.timer);
         socket.starting = true;
         socket.error = null;
         renderTerminalTabs();

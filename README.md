@@ -28,6 +28,8 @@ The installed app supports hybrid post-quantum key exchange with ML-KEM and SNTR
 
 Connecting opens **Overview**. On desktop, select **Disconnect** before choosing another server in the same instance. Run another instance to keep multiple servers connected at once.
 
+If a connection drops, ControlNow detects it within a minute, shows **reconnecting…**, and retries each open terminal with increasing delays of up to 30 seconds. It retries at once when the device comes back online. A refused login or a changed host key stops the retries; choose **Open shell** to try again. A plain shell starts fresh after reconnecting. Enable **Keep shell in tmux** to return to the same session.
+
 Open the terminal’s **+** menu and choose **New host shell** for another host tab, **New tmux session** to start a persistent session, or **Attach to tmux** to pick a live session that is not already open in ControlNow. Closing a tmux tab detaches it so you can reopen it later. The host needs tmux installed, and tmux tabs in the browser panel require ControlNow Server 1.6.0 or later.
 
 Open **Shell** from a running Docker container to give it a separate tab. Container sessions try Bash first and then sh. Browser-panel container shells require ControlNow Server 1.4.1 or later.
