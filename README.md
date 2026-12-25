@@ -44,6 +44,8 @@ Use **Paste** in the terminal toolbar to insert text from the system clipboard. 
 
 In **Machines**, open a VM's **Details** to see its CPU and memory, attached disks, network interfaces, and IP addresses available from libvirt. IP discovery uses DHCP leases, the guest agent, and the host's ARP table. Available addresses depend on how the VM is configured and whether it is running.
 
+**Edit hardware** changes a VM's vCPUs, memory, disks, CD-ROM media, network interfaces, and autostart, and edits its libvirt XML for everything else. Changes are saved to the persistent configuration and applied to a running VM where libvirt allows it; otherwise the app says they take effect after a full shutdown and start. Detaching a disk keeps its image file, and shrinking a disk (only while shut off) requires typing the VM name.
+
 ## File transfers
 
 In **Files**, upload files from the device or download a regular file. Uploads and browser-panel downloads support up to 100 MiB per file. Uploads require a new filename at the destination. The installed app saves downloads to its Downloads directory, uses a new filename when one already exists, and displays the saved path. Android uses the app's Downloads directory.

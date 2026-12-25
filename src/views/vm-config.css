@@ -1,0 +1,9 @@
+.v-vmcfg .vmcfg-sec { border: 0; margin: 0; padding: 0; min-inline-size: 0; display: flex; flex-direction: column; gap: 14px; }
+.v-vmcfg .card { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.v-vmcfg h3 { margin: 0; font-size: 14px; }
+.v-vmcfg p { margin: 0; overflow-wrap: anywhere; }
+.v-vmcfg form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 10px; align-items: end; }
+.v-vmcfg form > p, .v-vmcfg form > .vmcfg-wide { grid-column: 1 / -1; }
+.v-vmcfg .vmcfg-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.v-vmcfg .vmcfg-item + .vmcfg-item { border-block-start: 1px solid var(--line); padding-block-start: 12px; }
+.v-vmcfg textarea.in { min-block-size: 320px; white-space: pre; }

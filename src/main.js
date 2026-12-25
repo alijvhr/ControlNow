@@ -40,6 +40,7 @@ import { mountNginxLogs } from './views/nginx-logs.js';
 import { mountDnconfig } from './views/dnconfig.js';
 import { parseUfwImport } from './firewall-rule.js';
 import { mountCiView } from './views/ci.js';
+import { openVmHardware } from './views/vm-config.js';
 import { mountSshKeys, resolveSshKey } from './ssh-keys.js';
 import {
     changeProfile,
@@ -1165,6 +1166,7 @@ const vmCard = (item, actions) => {
             el('div', { class: 'ra' }, ...actions),
             el('div', { class: 'ra' },
                 ib('info', 'Details', { 'data-vm-details': item.name }),
+                ib('settings-2', 'Edit hardware', { 'data-vm-edit': item.name }),
                 ib('monitor-play', 'Console', { 'data-vm-console': item.name, disabled: !running }))));
 };
 const ruleBadge = (status) => {
@@ -1399,6 +1401,17 @@ const vmForceAction = async (name, action, label, reload) => {
         if (state.socket === socket) toast(error.message ?? String(error));
     }
 };
+const editVmHardware = (name) => {
+    if (!connected()) return;
+    const socket = state.socket;
+    const profile = selectedProfile();
+    openVmHardware(name, {
+        ui,
+        operate: (body) => operate(profile, body),
+        alive: () => state.socket === socket,
+        changed: () => loadInventory('vms'),
+    });
+};
 const showVmDetails = (name) => {
     if (!connected()) return;
     state.vmDetail = name;
@@ -1428,6 +1441,7 @@ const showVmDetails = (name) => {
         actions: [
             { label: 'Refresh', icon: 'refresh-cw', onClick: keepOpen(load) },
             { label: 'Console', icon: 'monitor-play', onClick: () => { openVmConsole(name); } },
+            { label: 'Edit hardware', icon: 'settings-2', onClick: () => { editVmHardware(name); } },
             { label: 'Force reset', danger: true, onClick: keepOpen(() => vmForceAction(name, 'vm.reset', 'Force reset', load)) },
             { label: 'Force shutdown', danger: true, onClick: keepOpen(() => vmForceAction(name, 'vm.destroy', 'Force shutdown', load)) },
         ],
@@ -2398,6 +2412,7 @@ document.addEventListener('click', async (event) => {
         showView('docker');
     }
     if (button.dataset.vmDetails) showVmDetails(button.dataset.vmDetails);
+    if (button.dataset.vmEdit) editVmHardware(button.dataset.vmEdit);
     if (button.dataset.vmConsole) openVmConsole(button.dataset.vmConsole);
     if (button.dataset.nginxToggle) nginxToggle(button.dataset.nginxToggle, button.dataset.nginxEnable === 'true');
     const resource = resourceActions.get(button);
