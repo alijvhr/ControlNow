@@ -1,7 +1,8 @@
 /* Contract: searchable systemd inventory and journal for the active host. */
 import './systemd.css';
+import { ansiColors, parseAnsi } from '../ansi.js';
 import { icon } from '../icons.js';
-import { systemdEditCommand } from '../systemd-operations.js';
+import { groupJournal, systemdEditCommand } from '../systemd-operations.js';
 import { btn, el, empty, ib, makeTable, pill, tr } from './kit.js';
 
 const PRIORITIES = ['Emergency', 'Alert', 'Critical', 'Error', 'Warning', 'Notice', 'Info', 'Debug'];
@@ -249,18 +250,39 @@ export const mountJournalView = (root, ctx) => {
     let criteria = null;
     let nextCursor = null;
     let shown = 0;
+    let last = null;
     const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 
-    const row = (item) => {
+    const messageNodes = (message) => {
+        const nodes = parseAnsi(message).map((segment) => {
+            const { color, background } = ansiColors(segment);
+            const classes = ['bold', 'dim', 'italic', 'underline', 'strike']
+                .filter((name) => segment[name] && !(name === 'dim' && background)).map((name) => `ansi-${name}`);
+            if (!color && !background && !classes.length) return segment.text;
+            const span = el('span', { class: classes.join(' '), text: segment.text });
+            if (color) span.style.color = color;
+            if (background) span.style.backgroundColor = background;
+            return span;
+        });
+        return nodes.length ? nodes : ['—'];
+    };
+    const addMessages = (pre, items) => items.forEach((item) =>
+        pre.append(...(pre.hasChildNodes() ? ['\n'] : []), ...messageNodes(item.message)));
+
+    const row = ({ key, items }) => {
+        const [item] = items;
         const level = PRIORITIES[Number(item.priority)];
         const source = [item.unit, item.source && `${item.source}${item.pid ? `[${item.pid}]` : ''}`].filter(Boolean).join(' · ');
         const date = item.timestamp && new Date(item.timestamp);
         const time = date && Number.isFinite(date.getTime()) && el('time', { datetime: date.toISOString(), text: dateFormat.format(date) });
+        const pre = el('pre', { class: 'journal-message' });
+        addMessages(pre, items);
+        last = { key, pre };
         return el('li', { class: 'journal-row' },
             el('div', { class: 'journal-meta' }, time,
                 item.priority && level && pill(Number(item.priority) <= 3 ? 'bad' : Number(item.priority) === 4 ? 'warn' : '', level),
                 source && el('span', { class: 'mono', text: source })),
-            el('pre', { class: 'journal-message', text: item.message || '—' }),
+            pre,
         );
     };
 
@@ -269,6 +291,7 @@ export const mountJournalView = (root, ctx) => {
         if (!append) {
             criteria = { unit: unit.value.trim(), text: text.value, period: period.value, priority: priority.value, currentBoot: boot.checked };
             shown = 0;
+            last = null;
             nextCursor = null;
             results.replaceChildren();
             results.hidden = true;
@@ -280,7 +303,9 @@ export const mountJournalView = (root, ctx) => {
         try {
             const data = await ctx.operate({ action: 'journal.query', ...criteria, ...(append && { cursor: nextCursor }) });
             if (current !== job) return;
-            results.append(...data.items.map(row));
+            const groups = groupJournal(data.items, last?.key);
+            if (groups[0]?.continues) addMessages(last.pre, groups.shift().items);
+            results.append(...groups.map(row));
             shown += data.items.length;
             nextCursor = data.nextCursor;
             results.hidden = !shown;
@@ -320,6 +345,7 @@ export const mountJournalView = (root, ctx) => {
         reset: () => {
             job += 1;
             shown = 0;
+            last = null;
             nextCursor = null;
             criteria = null;
             form.reset();

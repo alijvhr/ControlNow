@@ -108,9 +108,19 @@
 
 .v-journal .journal-message {
     margin: 6px 0 0;
-    color: var(--ink);
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: var(--term);
+    color: var(--term-ink);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font: 12px/1.55 var(--mono);
     unicode-bidi: plaintext;
 }
+
+.v-journal .ansi-bold { font-weight: 700; }
+.v-journal .ansi-dim { opacity: 0.8; }
+.v-journal .ansi-italic { font-style: italic; }
+.v-journal .ansi-underline { text-decoration: underline; }
+.v-journal .ansi-strike { text-decoration: line-through; }
+.v-journal .ansi-underline.ansi-strike { text-decoration: underline line-through; }

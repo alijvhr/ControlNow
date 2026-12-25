@@ -111,6 +111,23 @@ const queryJournal = async (run, body) => {
     return { items, nextCursor: next ? (start ? `${start}|${next}` : next) : null };
 };
 
+// Entries that would show the same header (time to the second, priority, unit, source[pid]).
+const journalKey = (item) => JSON.stringify([
+    item.timestamp && Math.floor(item.timestamp / 1000), item.priority, item.unit, item.source, item.source && item.pid,
+]);
+
+// Groups adjacent entries; `continues` marks a first group that belongs to the row keyed `lastKey`.
+export const groupJournal = (items, lastKey = null) => {
+    const groups = [];
+    for (const item of items) {
+        const key = journalKey(item);
+        const group = groups.at(-1);
+        if (group?.key === key) group.items.push(item);
+        else groups.push({ key, continues: !group && key === lastKey, items: [item] });
+    }
+    return groups;
+};
+
 export const systemdOperation = async (profile, body, command) => {
     const run = (script, timeout) => command(profile, script, timeout);
     switch (body.action) {
