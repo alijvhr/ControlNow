@@ -248,7 +248,7 @@ async function dispatch(profile, body, { command, files }) {
     if (action === 'compose.list') {
         const { output } = await command(
             profile,
-            `for dir in /opt/services/*; do [ -d "$dir" ] || continue; found=; for file in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do if [ -f "$dir/$file" ]; then found=$file; break; fi; done; [ -n "$found" ] || continue; states=$(cd -- "$dir" && docker compose ps -a --format '{{.State}}' 2>/dev/null) || states=unknown; states=$(printf '%s' "$states" | tr '\\n' ','); over=; for file in compose.override.yaml compose.override.yml docker-compose.override.yaml docker-compose.override.yml; do if [ -f "$dir/$file" ]; then over=$file; break; fi; done; env=; [ -f "$dir/.env" ] && env=.env; printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "\${dir##*/}" "$found" "$states" "$over" "$env"; done`,
+            `for dir in /opt/services/*; do [ -d "$dir" ] || continue; found=; for file in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do if [ -f "$dir/$file" ]; then found=$file; break; fi; done; [ -n "$found" ] || continue; states=$(cd -- "$dir" && docker compose ps -a --format '{{.Service}}={{.State}}' 2>/dev/null) || states=unknown; states=$(printf '%s' "$states" | tr '\\n' ','); over=; for file in compose.override.yaml compose.override.yml docker-compose.override.yaml docker-compose.override.yml; do if [ -f "$dir/$file" ]; then over=$file; break; fi; done; env=; [ -f "$dir/.env" ] && env=.env; printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "\${dir##*/}" "$found" "$states" "$over" "$env"; done`,
         );
         return {
             items: output
@@ -256,9 +256,10 @@ async function dispatch(profile, body, { command, files }) {
                 .filter(Boolean)
                 .map((line) => {
                     const [service, file, states = '', override = '', env = ''] = line.split('\t');
-                    const values = [
-                        ...new Set(states.split(',').filter(Boolean)),
-                    ].sort();
+                    const summary = composeSummary(service, states);
+                    const values = states === 'unknown'
+                        ? [states]
+                        : [...new Set(summary.containers.map(({ state }) => state))].sort();
                     const running = values.some(
                         (state) => state.toLowerCase() === 'running',
                     );
@@ -267,7 +268,7 @@ async function dispatch(profile, body, { command, files }) {
                         : 'Not started';
                     const args = { service };
                     return {
-                        ...composeSummary(service, states),
+                        ...summary,
                         id: service,
                         name: service,
                         detail: file,

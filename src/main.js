@@ -1139,7 +1139,12 @@ const actionLabels = { 'compose.start': 'Up' };
 const toneClass = { positive: 'ok', warning: 'warn' };
 const composeCard = (item, actions) => {
     const tone = item.total && item.running === item.total ? 'ok' : item.running ? 'warn' : item.tone === 'warning' ? 'bad' : '';
-    const states = Array.from({ length: item.total }, (_, index) => dot(index < item.running ? 'ok' : tone === 'bad' ? 'bad' : ''));
+    const isRunning = ({ state }) => state.toLowerCase() === 'running';
+    const states = [...item.containers].sort((a, b) => isRunning(b) - isRunning(a)).map((container) => {
+        const node = dot(isRunning(container) ? 'ok' : tone === 'bad' ? 'bad' : '');
+        node.title = container.service;
+        return node;
+    });
     const badge = pill(tone, item.total ? `${item.running}/${item.total}` : 'Not started');
     badge.title = item.status;
     return el('article', { class: 'card stack compose-card' },
@@ -1147,7 +1152,7 @@ const composeCard = (item, actions) => {
             el('span', { class: 'si' }, icon('layers')),
             el('div', { class: 'grow' }, el('b', { text: item.name }), el('span', { class: 't2', text: item.detail })),
             badge),
-        el('div', { class: 'svcdots', title: item.status }, ...(states.length ? states : [el('span', { class: 'dim', text: 'No containers' })])),
+        el('div', { class: 'svcdots' }, ...(states.length ? states : [el('span', { class: 'dim', text: 'No containers' })])),
         el('div', { class: 'acts' },
             el('div', { class: 'ra' }, ...actions),
             el('div', { class: 'ra' },

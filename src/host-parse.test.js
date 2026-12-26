@@ -304,9 +304,12 @@ test('parseListening groups workers and preserves different owners, transports, 
 });
 
 test('composeSummary normalises the project name and counts states', () => {
-    assert.deepEqual(composeSummary('My App.v2', 'running,running,exited,'), { project: 'myappv2', running: 2, total: 3 });
-    assert.deepEqual(composeSummary('web', 'unknown'), { project: 'web', running: 0, total: 0 });
-    assert.deepEqual(composeSummary('web', ''), { project: 'web', running: 0, total: 0 });
+    assert.deepEqual(composeSummary('My App.v2', 'web=running,db=running,job=exited,'), {
+        project: 'myappv2', running: 2, total: 3,
+        containers: [{ service: 'web', state: 'running' }, { service: 'db', state: 'running' }, { service: 'job', state: 'exited' }],
+    });
+    assert.deepEqual(composeSummary('web', 'unknown'), { project: 'web', running: 0, total: 0, containers: [] });
+    assert.deepEqual(composeSummary('web', ''), { project: 'web', running: 0, total: 0, containers: [] });
 });
 
 test('killCommand validates pid and signal', () => {

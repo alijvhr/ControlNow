@@ -416,11 +416,16 @@ export const parseListening = (output) => {
 
 /* Compose normalises the project name from the directory name. */
 export const composeSummary = (directory, states) => {
-    const list = String(states ?? '').split(',').filter((s) => s && s !== 'unknown');
+    // "<service>=<state>" entries; a bare "unknown" means Compose could not answer.
+    const containers = String(states ?? '').split(',').filter((s) => s.includes('=')).map((s) => {
+        const [service, state] = s.split('=');
+        return { service, state };
+    });
     return {
         project: directory.toLowerCase().replace(/[^a-z0-9_-]/g, ''),
-        running: list.filter((s) => s.toLowerCase() === 'running').length,
-        total: list.length,
+        running: containers.filter(({ state }) => state.toLowerCase() === 'running').length,
+        total: containers.length,
+        containers,
     };
 };
 
