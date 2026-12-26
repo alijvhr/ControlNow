@@ -1613,17 +1613,9 @@ const loadNginx = async () => {
     if (tab === 'logs') return nginxLogs.load();
     list.replaceChildren(el('p', { class: 'empty', text: 'Loading…' }));
     try {
-        const result = await operate(selectedProfile(), tab === 'sites'
-            ? { action: 'nginx.list' }
-            : { action: 'files.list', path: '/etc/nginx/templates' });
+        const result = await operate(selectedProfile(), { action: tab === 'sites' ? 'nginx.list' : 'nginx.templates' });
         if (socket !== state.socket || tab !== state.nginxTab) return;
-        const entries = (tab === 'sites' ? result.items : result.entries
-            .filter((entry) => entry.type === 'file')
-            .map((entry) => ({
-                name: entry.name,
-                path: `${result.path.replace(/\/$/, '')}/${entry.name}`,
-            })))
-            .sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
+        const entries = result.items.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
         const summary = $('[data-nginx-summary]');
         summary.hidden = tab !== 'sites';
         if (tab === 'sites') {

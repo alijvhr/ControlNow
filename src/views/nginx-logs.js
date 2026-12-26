@@ -1,5 +1,6 @@
-/* Contract: browse file-backed Nginx logs on the selected host and filter loaded lines. */
+/* Contract: browse and clear file-backed Nginx logs on the selected host and filter loaded lines. */
 import './nginx-logs.css';
+import { confirmAction, toast } from '../ui.js';
 import { btn, el } from './kit.js';
 
 export function mountNginxLogs(root, operate) {
@@ -8,19 +9,20 @@ export function mountNginxLogs(root, operate) {
         ...[100, 200, 500, 1000].map((value) => el('option', { value, text: String(value), selected: value === 200 })));
     const search = el('input', { class: 'in', type: 'search', placeholder: 'Filter loaded lines', 'data-nginx-log-search': true });
     const refresh = btn('refresh-cw', 'Refresh logs', { 'data-nginx-log-refresh': true });
+    const clear = btn('trash-2', 'Clear log', { 'data-nginx-log-clear': true }, 'dng');
     const discovery = el('p', { class: 'status', role: 'status' });
     const status = el('p', { class: 'status', role: 'status' });
     const output = el('pre', { class: 'lines', tabindex: '0', role: 'region', 'aria-label': 'Recent Nginx log lines', hidden: true });
     const field = (label, control) => el('label', { class: 'fld' }, el('span', { text: label }), control);
     const toolbar = el('div', { class: 'toolbar' },
-        field('Log file', source), field('Lines', limit), field('Search', search), refresh);
+        field('Log file', source), field('Lines', limit), field('Search', search), refresh, clear);
     root.replaceChildren(toolbar, discovery, status, output);
 
     let request = 0;
     let lines = [];
     const busy = (loading) => {
         output.setAttribute('aria-busy', String(loading));
-        refresh.disabled = loading || !source.value;
+        refresh.disabled = clear.disabled = loading || !source.value;
     };
     const render = () => {
         const needle = search.value.trim().toLowerCase();
@@ -49,6 +51,24 @@ export function mountNginxLogs(root, operate) {
             output.scrollTop = output.scrollHeight;
         } catch (error) {
             if (request === current) status.textContent = `Could not read the log. ${error.message ?? String(error)}`;
+        } finally {
+            if (request === current) busy(false);
+        }
+    };
+    const clearLog = async () => {
+        const path = source.value;
+        const current = request;
+        if (!await confirmAction({ title: 'Clear this log?', message: `Permanently erase the contents of ${path}?`, confirmLabel: 'Clear log' })) return;
+        // The connection may have changed while the dialog was open.
+        if (request !== current) return;
+        busy(true);
+        try {
+            await operate({ action: 'nginx.log-clear', path });
+            if (request !== current) return;
+            toast('Log cleared.');
+            await read();
+        } catch (error) {
+            if (request === current) toast(error.message ?? String(error));
         } finally {
             if (request === current) busy(false);
         }
@@ -94,6 +114,7 @@ export function mountNginxLogs(root, operate) {
 
     root.addEventListener('click', (event) => {
         if (event.target.closest('[data-nginx-log-refresh]')) read();
+        if (event.target.closest('[data-nginx-log-clear]')) clearLog();
     });
     root.addEventListener('change', (event) => {
         if (event.target.matches('[data-nginx-log-source], [data-nginx-log-limit]')) read();

@@ -136,6 +136,8 @@ const PROCESSES_SCRIPT = [
     'true',
 ].join('\n');
 
+// Print "<path>\0<resolved path>\0" for every NUL-separated name that is a file.
+const RESOLVE_FILES = 'xargs -0r sh -c \'for file do if [ -f "$file" ]; then printf "%s\\0%s\\0" "$file" "$(readlink -f -- "$file")"; fi; done\' sh';
 const NGINX_LIST_SCRIPT = [
     'set -e',
     'for entry in /etc/nginx/sites-*; do',
@@ -144,8 +146,18 @@ const NGINX_LIST_SCRIPT = [
     '  elif [ -f "$entry" ]; then',
     '    printf \'%s\\0\' "$entry"',
     '  fi',
-    'done | xargs -0r sh -c \'for file do if [ -f "$file" ]; then printf "%s\\0%s\\0" "$file" "$(readlink -f -- "$file")"; fi; done\' sh',
+    `done | ${RESOLVE_FILES}`,
 ].join('\n');
+const NGINX_TEMPLATES = '/etc/nginx/templates';
+const nginxFiles = (output) => {
+    const paths = output.split('\0');
+    return Array.from({ length: Math.floor(paths.length / 2) }, (_, i) => ({ path: paths[i * 2], readPath: paths[i * 2 + 1] }));
+};
+const nginxLogPath = (path) => {
+    if (typeof path !== 'string' || !path.startsWith('/') || path.length > 4096 || /[\u0000-\u001f]/.test(path))
+        throw fail('Invalid log path');
+    return quote(path);
+};
 
 const tmuxFormat = quote('#{session_id}\t#{session_name}\t.');
 
@@ -392,17 +404,19 @@ async function dispatch(profile, body, { command, files }) {
     }
     if (action === 'nginx.list') {
         const { output } = await command(profile, NGINX_LIST_SCRIPT);
-        const paths = output.split('\0');
-        const items = [];
-        for (let i = 0; i + 1 < paths.length; i += 2) {
-            const [path, readPath] = [paths[i], paths[i + 1]];
+        const items = nginxFiles(output).map(({ path, readPath }) => {
             const slash = path.lastIndexOf('/');
             const folder = path.slice(0, slash);
             const site = path.slice(slash + 1);
             const enabled = folder === '/etc/nginx/sites-enabled' ? true : folder === '/etc/nginx/sites-available' ? false : null;
-            items.push({ name: site, path, readPath, enabled, canToggle: enabled !== null && readPath === path && safeName(site) });
-        }
+            return { name: site, path, readPath, enabled, canToggle: enabled !== null && readPath === path && safeName(site) };
+        });
         return { items };
+    }
+    if (action === 'nginx.templates') {
+        // -L also enters linked directories; find itself stops at link loops.
+        const { output } = await command(profile, `[ ! -d ${NGINX_TEMPLATES} ] || find -L ${NGINX_TEMPLATES} -type f -print0 | ${RESOLVE_FILES}`);
+        return { items: nginxFiles(output).map((file) => ({ ...file, name: file.path.slice(NGINX_TEMPLATES.length + 1) })) };
     }
     if (action === 'nginx.log-files') {
         // Keep the configuration dump below the command transport's 1 MiB limit.
@@ -417,12 +431,14 @@ async function dispatch(profile, body, { command, files }) {
         return { items: items.filter((item) => found.has(item.path)), configurationAvailable: status === 'ok' };
     }
     if (action === 'nginx.logs') {
-        const path = body.path;
-        if (typeof path !== 'string' || !path.startsWith('/') || path.length > 4096 || /[\u0000-\u001f]/.test(path))
-            throw fail('Invalid log path');
-        const log = quote(path);
+        const log = nginxLogPath(body.path);
         const read = `[ -f ${log} ] || { echo 'The log file is unavailable.' >&2; exit 1; }; tail -n ${lines(body.lines)} -- ${log} | tail -c 524288`;
         return command(profile, `bash -o pipefail -c ${quote(read)}`);
+    }
+    if (action === 'nginx.log-clear') {
+        // Empty in place: Nginx keeps the file open and appends to it.
+        const log = nginxLogPath(body.path);
+        return command(profile, `[ -f ${log} ] || { echo 'The log file is unavailable.' >&2; exit 1; }; truncate -s 0 -- ${log}`);
     }
     if (action === 'nginx.test')
         return command(profile, 'exec 9</etc/nginx; flock -x 9 && nginx -t');

@@ -32,6 +32,8 @@ const labels = {
     'host.kill': 'Signal process',
     'nginx.log-files': 'Find Nginx logs',
     'nginx.logs': 'Read Nginx log',
+    'nginx.log-clear': 'Clear Nginx log',
+    'nginx.templates': 'List Nginx templates',
     'journal.query': 'Search journal',
     'cron.list': 'Load cron jobs',
     'cron.save': 'Save cron job',
