@@ -13,7 +13,7 @@ const sandbox = (t) => {
 };
 const shell = (script) => ({ output: execFileSync('/bin/sh', ['-c', script], { encoding: 'utf8', stdio: 'pipe' }) });
 
-test('lists Nginx templates in nested and linked directories', async (t) => {
+test('lists Nginx templates in nested and linked directories', { skip: process.platform !== 'linux' }, async (t) => {
     const dir = sandbox(t);
     const root = join(dir, 'templates');
     const operate = createOperator({ command: async (_p, script) => {
@@ -33,7 +33,7 @@ test('lists Nginx templates in nested and linked directories', async (t) => {
     assert.equal(items.find(({ name }) => name === 'linked/x.nginx').readPath, join(dir, 'shared', 'x.nginx'));
 });
 
-test('clears a log in place and refuses anything that is not a file', async (t) => {
+test('clears a log in place and refuses anything that is not a file', { skip: process.platform !== 'linux' }, async (t) => {
     const dir = sandbox(t);
     const operate = createOperator({ command: async (_p, script) => shell(script) });
     const path = join(dir, "site's access.log");

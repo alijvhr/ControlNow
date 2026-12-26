@@ -71,7 +71,7 @@ test('system changes reject bad paths, bad users and delete', async () => {
     await assert.rejects(cronOperation(null, { ...body, action: 'cron.delete' }, command), /cannot be deleted/);
 });
 
-test('the system script replaces one line and leaves the rest of the file alone', async (t) => {
+test('the system script replaces one line and leaves the rest of the file alone', { skip: process.platform !== 'linux' }, async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'cron-test-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const path = join(dir, 'x');
