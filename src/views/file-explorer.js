@@ -1,8 +1,8 @@
 /* Contract: cache remote directory listings, manage host files and browse rsync panes. */
 import { icon } from '../icons.js';
 import { writeClipboardText } from '../clipboard.js';
-import { filePath } from '../file-operations.js';
-import { confirmAction, openMenu, toast } from '../ui.js';
+import { archiveStem, archiveType, filePath } from '../file-operations.js';
+import { confirmAction, openMenu, openSheet, toast } from '../ui.js';
 import { btn, el, ib } from './kit.js';
 import './file-explorer.css';
 
@@ -124,29 +124,93 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
         }
     }
 
+    const runner = (path, name, session) => async (action, options) => {
+        if (session !== generation) throw new Error('The active host changed. Reopen the file actions.');
+        const label = action === 'chmod' ? 'Change permissions for' : action[0].toUpperCase() + action.slice(1);
+        try {
+            await request({ action: `files.${action}`, path, ...options }, { label: `${label} ${name}` });
+            if (session === generation) toast(action === 'chmod' ? 'Permissions updated.' : `${label} complete.`);
+        } finally {
+            if (session === generation) {
+                invalidate();
+                refreshManager();
+                for (const pane of panes) {
+                    if (!pane.nativeLocal && pane.directory && !pane.token && !root.hidden) browse(pane, pane.directory.path);
+                }
+            }
+        }
+    };
+
+    function extractForm(path, run) {
+        const name = path.slice(path.lastIndexOf('/') + 1);
+        const directory = posixParent(path);
+        destinationForm({
+            label: 'Extract', icon: 'package', path, name, directory,
+            destination: join(directory, archiveStem(name), '/'),
+            run: (destination) => run('extract', { destination }),
+        });
+    }
+
+    async function openArchive(path) {
+        const name = path.slice(path.lastIndexOf('/') + 1);
+        const session = generation;
+        const body = el('div', { class: 'file-explorer-archive' }, el('p', { class: 'status', role: 'status', text: 'Loading…' }));
+        const sheet = openSheet({
+            title: name,
+            subtitle: path,
+            icon: 'archive',
+            kind: 'full',
+            body,
+            actions: [
+                { label: 'Close' },
+                { label: 'Extract', primary: true, onClick: () => { extractForm(path, runner(path, name, session)); } },
+            ],
+        });
+        const stale = () => session !== generation || !sheet.element.open;
+        try {
+            const data = await request({ action: 'files.archive', path }, { label: `Read archive ${name}` });
+            if (stale()) return;
+            if (!data.entries) {
+                body.replaceChildren(
+                    data.text === null ? el('p', { class: 'status', text: 'This file is not text.' }) : el('pre', { class: 'lines', text: data.text }),
+                    ...(data.truncated ? [el('p', { class: 'dim', text: 'Only the beginning of the file is shown.' })] : []),
+                );
+                return;
+            }
+            const list = el('ul', { class: 'file-explorer-list', 'aria-label': 'Archive contents' });
+            const show = (query) => {
+                const entries = data.entries.filter((entry) => entry.name.toLowerCase().includes(query.toLowerCase()));
+                list.replaceChildren(...entries.map((entry) => el('li', {},
+                    el('span', { class: 'file-explorer-entry', title: entry.type },
+                        icon({ directory: 'folder', file: 'file-text', symlink: 'link' }[entry.type] ?? 'file'), el('span', { text: entry.name })),
+                    el('span', { class: 'dim', text: entry.size }))));
+                if (!entries.length) list.append(el('li', { class: 'dim', text: query ? 'No matching files.' : 'Empty archive.' }));
+            };
+            const filter = data.entries.length > 20 ? el('input', { class: 'in', type: 'search', placeholder: 'Filter files…', 'aria-label': 'Filter archive contents' }) : null;
+            filter?.addEventListener('input', () => show(filter.value));
+            show('');
+            body.replaceChildren(...[
+                filter,
+                list,
+                data.truncated ? el('p', { class: 'dim', text: `Only the first ${data.entries.length} entries are shown.` }) : null,
+            ].filter(Boolean));
+        } catch (error) {
+            if (!stale()) body.replaceChildren(el('p', { class: 'status', role: 'status', text: error?.message ?? String(error) }));
+        }
+    }
+
     function actions(directory, button) {
         if (!directory) return;
         const name = button.dataset.explorerEntryActions;
         const type = button.dataset.explorerEntryType;
         const path = join(directory, name, '/');
         const session = generation;
-        const run = async (action, options) => {
-            if (session !== generation) throw new Error('The active host changed. Reopen the file actions.');
-            const label = action === 'chmod' ? 'Change permissions for' : action[0].toUpperCase() + action.slice(1);
-            try {
-                await request({ action: `files.${action}`, path, ...options }, { label: `${label} ${name}` });
-                if (session === generation) toast(action === 'chmod' ? 'Permissions updated.' : `${label} complete.`);
-            } finally {
-                if (session === generation) {
-                    invalidate();
-                    refreshManager();
-                    for (const pane of panes) {
-                        if (!pane.nativeLocal && pane.directory && !pane.token && !root.hidden) browse(pane, pane.directory.path);
-                    }
-                }
-            }
-        };
+        const run = runner(path, name, session);
         openMenu({ title: name, items: [
+            ...(type === 'file' && archiveType(name) ? [
+                { label: 'View contents', icon: 'eye', onSelect: () => openArchive(path) },
+                { label: 'Extract', icon: 'package', onSelect: () => extractForm(path, run) },
+            ] : []),
             ...(type === 'file' ? [
                 { label: 'Edit text', icon: 'pencil', onSelect: () => openFile(path, button, 'files.read') },
             ] : []),
@@ -355,6 +419,7 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
         entryActions,
         sizeFor,
         updateUsage,
+        openArchive,
         open(directory) {
             manager.hidden = true;
             root.hidden = false;

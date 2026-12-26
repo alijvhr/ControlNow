@@ -67,6 +67,13 @@
 .file-explorer-entry svg {
     flex: none;
 }
+.file-explorer-archive {
+    display: grid;
+    gap: 8px;
+}
+.file-explorer-archive .file-explorer-list {
+    max-block-size: 60vh;
+}
 .file-explorer-actions {
     display: flex;
     align-items: center;

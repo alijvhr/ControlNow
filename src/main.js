@@ -32,6 +32,7 @@ import { mountHostView } from './views/host.js';
 import { mountDockerView } from './views/docker.js';
 import { mountLogTerminal } from './views/log-terminal.js';
 import { mountFileExplorer } from './views/file-explorer.js';
+import { archiveType } from './file-operations.js';
 import { mountFileBulk } from './views/file-bulk.js';
 import { mountJournalView, mountSystemdView } from './views/systemd.js';
 import { mountCronView } from './views/cron.js';
@@ -1508,10 +1509,10 @@ const fileExplorer = mountFileExplorer($('[data-file-explorer]'), {
         });
         input.select();
     },
-    destinationForm: ({ label, icon, path, name, directory, run }) => {
+    destinationForm: ({ label, icon, path, name, directory, run, destination = path }) => {
         const rename = label === 'Rename';
         const body = el('div', { class: 'form-col' }, field(rename ? 'New name' : 'Destination path', {
-            value: rename ? name : path,
+            value: rename ? name : destination,
             required: true,
         }));
         const sheet = openForm({
@@ -1980,7 +1981,12 @@ const updateEditorViewport = () => {
 window.visualViewport?.addEventListener('resize', updateEditorViewport);
 window.visualViewport?.addEventListener('scroll', updateEditorViewport);
 const editFile = async (action, path, button) => {
-    if (!connected() || state.fileRequest || detaching) return false;
+    if (!connected()) return false;
+    if (action === 'files.preview' && archiveType(path)) {
+        fileExplorer.openArchive(path);
+        return true;
+    }
+    if (state.fileRequest || detaching) return false;
     const socket = state.socket;
     const saving = action === 'files.write';
     const previewing = action === 'files.preview';

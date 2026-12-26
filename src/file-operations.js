@@ -23,6 +23,61 @@ export const humanSize = (bytes) => {
     if (!unit) return String(bytes);
     return `${value < 10 ? (Math.ceil(value * 10) / 10).toFixed(1) : Math.ceil(value)}${'KMGT'[unit - 1]}`;
 };
+const archiveSuffixes = [
+    [/\.(tar(\.(gz|bz2|xz|zst))?|tgz|tbz2?|txz|tzst)$/i, 'tar'],
+    [/\.(zip|jar|war)$/i, 'zip'],
+    [/\.gz$/i, 'gzip'],
+    [/\.bz2$/i, 'bzip2'],
+    [/\.xz$/i, 'xz'],
+    [/\.zst$/i, 'zstd'],
+];
+const archiveSuffix = (name) => archiveSuffixes.find(([suffix]) => suffix.test(name));
+export const archiveType = (name) => archiveSuffix(name)?.[1] ?? null;
+export const archiveStem = (name) => name.replace(archiveSuffix(name)?.[0] ?? '', '');
+
+const decompress = { gzip: 'gzip -dc', bzip2: 'bzip2 -dc', xz: 'xz -dc', zstd: 'zstd -dcq' };
+const needsUnzip = "command -v unzip >/dev/null || { echo 'Install unzip on this host to open zip files.' >&2; exit 1; };";
+const listLine = {
+    tar: /^([-a-zA-Z?])\S{9,10}\s+[^\s/]+\/[^\s/]+\s+(\d+(?:,\s*\d+)?)\s+\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d)? (.+)$/,
+    zip: /^\s*(\d+)\s+(?:\d{4}-\d\d-\d\d|\d\d-\d\d-\d{2,4}) \d\d:\d\d {3}(.+)$/,
+};
+const previewBytes = 262144;
+
+const archive = async (profile, path, command) => {
+    const type = archiveType(basename(path));
+    if (!type) throw fail('This file type is not a supported archive.');
+    const source = quote(path);
+    const guard = `[ -f ${source} ] || { echo 'Select a regular file.' >&2; exit 1; };`;
+    // Status 141 is only head closing the pipe early; anything else is a real failure.
+    const piped = (pipeline) => `bash -o pipefail -c ${quote(`${pipeline} || [ $? = 141 ]`)}`;
+    if (decompress[type]) {
+        // The final "/" keeps the transport from trimming the file's trailing whitespace.
+        const read = piped(`${decompress[type]} -- ${source} | head -c ${previewBytes + 1}`);
+        const { output } = await command(profile, `${guard} ${read} && printf /`);
+        const bytes = new TextEncoder().encode(output.slice(0, output.lastIndexOf('/')));
+        const text = new TextDecoder().decode(bytes.subarray(0, previewBytes));
+        // A character cut in half by the limit may only be the last one.
+        const binary = text.includes('\0') || text.slice(0, -1).includes('\uFFFD');
+        return { text: binary ? null : text, truncated: bytes.length > previewBytes };
+    }
+    // unzip -l adds three header lines and two footer lines around the entries.
+    const limit = type === 'tar' ? 2001 : 2006;
+    const read = type === 'tar'
+        ? `tar --numeric-owner --quoting-style=literal -tvf ${source}`
+        : `LC_ALL=C.UTF-8 unzip -l ${source}`;
+    const { output } = await command(profile, `${guard} ${type === 'zip' ? needsUnzip : ''} ${piped(`${read} | head -n ${limit}`)}`, 120000);
+    const lines = output.split('\n');
+    const entries = [];
+    for (const line of lines) {
+        const match = line.match(listLine[type]);
+        if (!match) continue;
+        const [kind, size, raw] = type === 'tar' ? match.slice(1) : [match[2].endsWith('/') ? 'd' : '-', match[1], match[2]];
+        const name = kind === 'l' ? raw.split(' -> ')[0] : kind === 'h' ? raw.split(' link to ')[0] : raw;
+        entries.push({ name, type: { d: 'directory', '-': 'file', h: 'file', l: 'symlink' }[kind] ?? 'other', size: humanSize(Number(size) || 0) });
+    }
+    return { entries: entries.slice(0, 2000), truncated: entries.length > 2000 || lines.length >= limit };
+};
+
 const list = async (profile, path, command) => {
     // Records are "<type><bytes>\t<name>\0" so any name (spaces, quotes, tabs) is
     // unambiguous; sizes match ls -l. D marks directories we can seed, even when
@@ -102,6 +157,7 @@ find "$path" -mindepth 1 -maxdepth 1 -printf '%D\\t%p\\0' |
         return command(profile, `${guard}; chmod -- 0${mode.padStart(4, '0')} ${source}`);
     }
     if (body.action === 'files.delete') return command(profile, `rm -r -- ${source}`, 120000);
+    if (body.action === 'files.archive') return archive(profile, path, command);
     const destination = filePath(body.destination);
     if (destination === '/' || destination === path) throw fail('Choose a different destination below the root.');
     if (body.action === 'files.rename' && parent(destination) !== parent(path))
@@ -111,9 +167,19 @@ find "$path" -mindepth 1 -maxdepth 1 -printf '%D\\t%p\\0' |
     // for publication. GNU mv -n can report success after skipping a target.
     const setup = `set -eu; src=${source}; cd -P -- ${quote(parent(destination))}; dst=${quote(`./${basename(destination)}`)}; conflict() { echo 'Destination already exists.' >&2; exit 1; }; if [ -e "$dst" ] || [ -L "$dst" ]; then conflict; fi;`;
     const move = 'mv -nT -- "$src" "$dst"; if [ -e "$src" ] || [ -L "$src" ]; then conflict; fi';
-    if (body.action === 'files.copy') {
-        const copy = `temp=$(mktemp -d -- ./.controlnow-copy.XXXXXXXX); trap 'rm -rf -- "$temp"' EXIT; cp -aT -- "$src" "$temp/item"; src="$temp/item";`;
-        return command(profile, `${setup} ${copy} ${move}`, 120000);
+    const staged = (fill) => `temp=$(mktemp -d -- ./.controlnow-copy.XXXXXXXX); trap 'rm -rf -- "$temp"' EXIT; ${fill}; src="$temp/item";`;
+    if (body.action === 'files.copy')
+        return command(profile, `${setup} ${staged('cp -aT -- "$src" "$temp/item"')} ${move}`, 120000);
+    if (body.action === 'files.extract') {
+        const type = archiveType(basename(path));
+        if (!type) throw fail('This file type is not a supported archive.');
+        // unzip exits 1 for warnings, but also when it skipped some of the entries.
+        const unzip = `log=$(LC_ALL=C.UTF-8 unzip -q -P '' "$src" -d "$temp/item" 2>&1) || { code=$?; printf '%s\\n' "$log" >&2; [ $code = 1 ]; case $log in *skipping:*) false;; esac; }`;
+        const fill = type === 'tar' ? 'mkdir -- "$temp/item"; tar -xf "$src" -C "$temp/item"'
+            : type === 'zip' ? `mkdir -- "$temp/item"; ${unzip}`
+                : `${decompress[type]} -- "$src" >"$temp/item"`;
+        const guard = `[ -f "$src" ] || { echo 'Select a regular file.' >&2; exit 1; }; ${type === 'zip' ? needsUnzip : ''}`;
+        return command(profile, `${setup} ${guard} ${staged(fill)} ${move}`, 600000);
     }
     return command(profile, `${setup} ${move}`, 120000);
 }

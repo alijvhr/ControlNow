@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { link, mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { fileOperation, humanSize } from './file-operations.js';
+import { archiveStem, archiveType, fileOperation, humanSize } from './file-operations.js';
 
 const exec = promisify(execFile);
 
@@ -91,4 +91,103 @@ test('permissions use absolute paths and exact octal modes for regular files and
     assert.deepEqual(await getMode(directory), { mode: '2750' });
     await chmod(directory, '750');
     assert.deepEqual(await getMode(directory), { mode: '750' });
+});
+
+test('archive names are recognised by suffix', () => {
+    const cases = { 'a.tar': 'tar', 'a.TAR.GZ': 'tar', 'a.tar.zst': 'tar', 'a.tgz': 'tar', 'a.txz': 'tar', 'a.zip': 'zip', 'a.war': 'zip', 'a.gz': 'gzip', 'a.bz2': 'bzip2', 'a.xz': 'xz', 'a.zst': 'zstd', 'a.txt': null, tar: null };
+    for (const [name, type] of Object.entries(cases)) assert.equal(archiveType(name), type, name);
+    assert.deepEqual(['my app.tar.bz2', 'a.ZIP', 'log.1.gz', 'a.txt'].map(archiveStem), ['my app', 'a', 'log.1', 'a.txt']);
+});
+
+// Mimics the SSH transport: merged, right-trimmed output and stderr as the error text.
+const remote = async (_profile, script) => {
+    const { stdout } = await exec('/bin/sh', ['-c', script]);
+    return { output: stdout.trimEnd() };
+};
+const python = (code, ...args) => exec('python3', ['-I', '-c', code, ...args]);
+const hasZip = await Promise.all([exec('unzip', ['-v']), python('import zipfile')]).then(() => true, () => false);
+const zipCode = `import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], 'w') as z:
+    for i in range(int(sys.argv[2])):
+        z.writestr("it's a file %d" % i, 'hello')`;
+
+for (const [suffix, create] of [
+    ['tar.gz', (archive, source, names) => exec('tar', ['-czf', archive, '-C', source, ...names])],
+    ['zip', (archive, _source, names) => python(zipCode, archive, String(names.length))],
+]) {
+    test(`${suffix}: lists, truncates, extracts without overwriting`, { skip: process.platform !== 'linux' || (suffix === 'zip' && !hasZip) }, async (t) => {
+        const directory = await mkdtemp(join(tmpdir(), "controlnow-archive's-"));
+        t.after(() => rm(directory, { recursive: true, force: true }));
+        const source = join(directory, 'source');
+        await mkdir(source);
+        const names = Array.from({ length: 2500 }, (_, i) => `it's a file ${i}`);
+        await Promise.all(names.map((name) => writeFile(join(source, name), 'hello')));
+        const small = join(directory, `it's small.${suffix}`);
+        const large = join(directory, `large.${suffix}`);
+        const exact = join(directory, `exact.${suffix}`);
+        await create(small, source, names.slice(0, 1));
+        await create(large, source, names);
+        await create(exact, source, names.slice(0, 2000));
+        const list = (path) => fileOperation(null, { action: 'files.archive', path }, remote);
+
+        assert.deepEqual(await list(small), { entries: [{ name: "it's a file 0", type: 'file', size: '5' }], truncated: false });
+        for (const [path, truncated] of [[large, true], [exact, false]]) {
+            const data = await list(path);
+            assert.equal(data.entries.length, 2000);
+            assert.equal(data.truncated, truncated);
+        }
+
+        const destination = join(directory, "out 'put");
+        const extract = (path, destination) => fileOperation(null, { action: 'files.extract', path, destination }, remote);
+        await extract(small, destination);
+        assert.equal(await readFile(join(destination, "it's a file 0"), 'utf8'), 'hello');
+        await assert.rejects(extract(small, destination), /already exists/);
+
+        const corrupt = join(directory, `corrupt.${suffix}`);
+        await writeFile(corrupt, (await readFile(large)).subarray(0, 200));
+        const before = await readdir(directory);
+        await assert.rejects(list(corrupt));
+        await assert.rejects(extract(corrupt, join(directory, 'broken')));
+        assert.deepEqual(await readdir(directory), before);
+    });
+}
+
+test('zip: an entry skipped for its password fails the whole extraction', { skip: process.platform !== 'linux' || !hasZip }, async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'controlnow-locked-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const path = join(directory, 'locked.zip');
+    await python(zipCode, path, '2');
+    // Flag the last central directory entry as encrypted.
+    const data = await readFile(path);
+    data[data.lastIndexOf('PK\x01\x02') + 8] |= 1;
+    await writeFile(path, data);
+    await assert.rejects(fileOperation(null, { action: 'files.extract', path, destination: join(directory, 'out') }, remote));
+    assert.deepEqual(await readdir(directory), ['locked.zip']);
+});
+
+test('gz: previews text, flags binary and truncation, extracts to a file', { skip: process.platform !== 'linux' }, async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'controlnow-gzip-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const make = async (name, content) => {
+        await writeFile(join(directory, name), content);
+        await exec('gzip', [join(directory, name)]);
+        return join(directory, `${name}.gz`);
+    };
+    const view = (path) => fileOperation(null, { action: 'files.archive', path }, remote);
+    const path = await make("it's a log", 'one / two\n\n');
+    assert.deepEqual(await view(path), { text: 'one / two\n\n', truncated: false });
+    assert.deepEqual(await view(await make('binary', Buffer.from([0, 1, 2]))), { text: null, truncated: false });
+    const long = await view(await make('long', 'é'.repeat(200000).replace(/^/, 'x')));
+    assert.equal(long.truncated, true);
+    assert.ok(long.text.startsWith('xé'));
+
+    const destination = join(directory, 'plain');
+    await fileOperation(null, { action: 'files.extract', path, destination }, remote);
+    assert.equal(await readFile(destination, 'utf8'), 'one / two\n\n');
+    const corrupt = join(directory, 'corrupt.gz');
+    await writeFile(corrupt, 'not gzip');
+    const before = await readdir(directory);
+    await assert.rejects(view(corrupt));
+    await assert.rejects(fileOperation(null, { action: 'files.extract', path: corrupt, destination: join(directory, 'broken') }, remote));
+    assert.deepEqual(await readdir(directory), before);
 });

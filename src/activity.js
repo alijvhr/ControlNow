@@ -19,6 +19,8 @@ const labels = {
     'files.delete': 'Delete file or directory',
     'files.mode': 'Read file permissions',
     'files.chmod': 'Change file permissions',
+    'files.archive': 'Read archive',
+    'files.extract': 'Extract archive',
     'files.localList': 'Browse local files',
     'files.read': 'Open file',
     'files.create': 'Create file',
