@@ -1,4 +1,4 @@
-/* Contract: parse, validate and rewrite the connected user's crontab; lines we do not own are preserved verbatim. */
+/* Contract: parse, validate and rewrite the connected user's crontab and system cron files; lines we do not own are preserved verbatim. */
 
 export const DISABLED_MARKER = '#controlnow-disabled ';
 const KEYWORDS = new Set(['@reboot', '@yearly', '@annually', '@monthly', '@weekly', '@daily', '@midnight', '@hourly']);
@@ -32,10 +32,15 @@ export const describeSchedule = (schedule) => {
     return '';
 };
 
-export const parseCrontab = (text) => text.split(/\r?\n/).flatMap((raw, index) => {
+const parseLine = (raw) => {
     const enabled = !raw.startsWith(DISABLED_MARKER);
     const parsed = splitSchedule(enabled ? raw.trim() : raw.slice(DISABLED_MARKER.length).trim());
-    return parsed ? [{ index, raw, enabled, schedule: parsed.schedule, command: parsed.rest, hint: describeSchedule(parsed.schedule) }] : [];
+    return parsed && { enabled, ...parsed };
+};
+
+export const parseCrontab = (text) => text.split(/\r?\n/).flatMap((raw, index) => {
+    const parsed = parseLine(raw);
+    return parsed ? [{ index, raw, enabled: parsed.enabled, schedule: parsed.schedule, command: parsed.rest, hint: describeSchedule(parsed.schedule) }] : [];
 });
 
 export const validateEntry = ({ schedule, command }) => {
@@ -63,20 +68,48 @@ export const applyChange = (text, change) => {
     return lines.length ? `${lines.join('\n')}\n` : '';
 };
 
+// System lines carry a user between the schedule and the command.
+const parseSystemLine = (raw) => {
+    const parsed = parseLine(raw);
+    const user = parsed && /^(\S+)\s+(\S.*)$/.exec(parsed.rest);
+    return user ? { raw, enabled: parsed.enabled, schedule: parsed.schedule, user: user[1], command: user[2], hint: describeSchedule(parsed.schedule) } : null;
+};
+
 export const parseSystemCron = (output) => {
     let file = '';
+    let index = 0;
     return output.split(/\r?\n/).flatMap((line) => {
-        if (line.startsWith('@@')) { file = line.slice(2); return []; }
-        const parsed = splitSchedule(line.trim());
-        const user = parsed && /^(\S+)\s+(\S.*)$/.exec(parsed.rest);
-        return user ? [{ file, schedule: parsed.schedule, user: user[1], command: user[2], hint: describeSchedule(parsed.schedule) }] : [];
+        if (line.startsWith('@@')) { file = line.slice(2); index = 0; return []; }
+        const job = parseSystemLine(line);
+        const at = index++;
+        return job ? [{ file, index: at, ...job }] : [];
     });
 };
 
 const READ = 'out=$(crontab -l 2>&1); st=$?; case "$out" in *"no crontab"*) exit 0;; esac; printf "%s\\n" "$out"; exit $st';
-const SYSTEM = 'for f in /etc/crontab /etc/cron.d/*; do [ -f "$f" ] && [ -r "$f" ] && { printf "@@%s\\n" "$f"; cat "$f"; }; done 2>/dev/null; true';
+// The closing @@ keeps the command transport from trimming the last job's trailing whitespace.
+const SYSTEM = 'for f in /etc/crontab /etc/cron.d/*; do [ -f "$f" ] && [ -r "$f" ] && { printf "@@%s\\n" "$f"; cat "$f"; echo; }; done 2>/dev/null; echo @@';
 const readCrontab = async (run) => (await run(READ)).output.replace(/\n$/, '');
 const writeCrontab = (run, text) => run(`printf %s ${quote(btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join('')))} | base64 -d | crontab -`);
+
+// Verifies and replaces one line on the host so every other byte of the file survives.
+const changeSystemCron = async (run, body) => {
+    const { file, index, raw } = body;
+    if (body.action === 'cron.delete') throw invalid('System cron jobs cannot be deleted.');
+    if (typeof file !== 'string' || !/^\/etc\/(crontab|cron\.d\/[^/\0\r\n]+)$/.test(file) || /\/\.\.?$/.test(file)) throw invalid('Invalid cron file.');
+    const job = Number.isInteger(index) && index >= 0 && typeof raw === 'string' && !/[\0\r\n]/.test(raw) && parseSystemLine(raw);
+    if (!job) throw invalid('Invalid cron job.');
+    let line;
+    if (body.action === 'cron.toggle') line = job.enabled ? DISABLED_MARKER + raw : raw.slice(DISABLED_MARKER.length);
+    else {
+        const entry = validateEntry(body);
+        if (typeof body.user !== 'string' || !/^[a-z_][a-z0-9_.-]*\$?$/i.test(body.user)) throw invalid('Enter a valid user name.');
+        line = formatEntry({ schedule: entry.schedule, command: `${body.user} ${entry.command}`, enabled: job.enabled });
+    }
+    const n = index + 1;
+    await run(`set -eu; f=$(readlink -e -- ${quote(file)}); [ "$(sed -n '${n}p' -- "$f")" = ${quote(raw)} ] || { echo 'The cron file changed on the host. Refresh and try again.' >&2; exit 1; }; t=$(mktemp -- "\${f%/*}/.controlnow-cron.XXXXXXXX"); trap 'rm -f -- "$t"' EXIT; cp -a -- "$f" "$t"; { head -n ${n - 1} -- "$f"; printf '%s\\n' ${quote(line)}; tail -n +${n + 1} -- "$f"; } > "$t"; mv -fT -- "$t" "$f"`);
+    return { ok: true };
+};
 
 export const cronOperation = async (profile, body, command) => {
     const run = (script, timeout) => command(profile, script, timeout);
@@ -88,6 +121,7 @@ export const cronOperation = async (profile, body, command) => {
         case 'cron.save':
         case 'cron.toggle':
         case 'cron.delete': {
+            if (body.file != null) return changeSystemCron(run, body);
             const index = body.index ?? null;
             if (index !== null && !Number.isInteger(index)) throw invalid('Invalid cron job.');
             const entry = body.action === 'cron.save' ? validateEntry(body) : undefined;

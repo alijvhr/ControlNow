@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { applyChange, cronOperation, describeSchedule, parseCrontab, parseSystemCron, validateEntry } from './cron-operations.js';
 
@@ -44,4 +48,46 @@ test('operations read and write through the host command runner', async () => {
     assert.match(write, /base64 -d \| crontab -$/);
     const encoded = /printf %s '([^']+)'/.exec(write)[1];
     assert.equal(Buffer.from(encoded, 'base64').toString(), 'MAILTO=me@example.com\n# backup\n#controlnow-disabled @daily /bin/b\n');
+});
+
+test('system cron parsing keeps per-file line numbers and disabled state', () => {
+    const jobs = parseSystemCron('@@/etc/crontab\n# c\n17 * * * * root a\n\n@@/etc/cron.d/x\n#controlnow-disabled @daily www b\n5 4 * * *\troot c  \n');
+    assert.deepEqual(jobs.map((j) => [j.file, j.index, j.enabled, j.user, j.command, j.raw]), [
+        ['/etc/crontab', 1, true, 'root', 'a', '17 * * * * root a'],
+        ['/etc/cron.d/x', 0, false, 'www', 'b', '#controlnow-disabled @daily www b'],
+        ['/etc/cron.d/x', 1, true, 'root', 'c', '5 4 * * *\troot c  '],
+    ]);
+});
+
+test('system changes reject bad paths, bad users and delete', async () => {
+    const command = async () => assert.fail('must not reach the host');
+    const body = { action: 'cron.save', file: '/etc/cron.d/x', index: 0, raw: '@daily root a', schedule: '@daily', user: 'root', command: 'a' };
+    for (const file of ['/etc/passwd', '/etc/cron.d/..', '/etc/cron.d/.', '/etc/cron.d/a/b', '/tmp/x', '']) {
+        await assert.rejects(cronOperation(null, { ...body, file }, command), /Invalid cron file/);
+    }
+    await assert.rejects(cronOperation(null, { ...body, user: 'a b' }, command), /user/);
+    await assert.rejects(cronOperation(null, { ...body, raw: '# comment' }, command), /Invalid cron job/);
+    await assert.rejects(cronOperation(null, { ...body, index: -1 }, command), /Invalid cron job/);
+    await assert.rejects(cronOperation(null, { ...body, action: 'cron.delete' }, command), /cannot be deleted/);
+});
+
+test('the system script replaces one line and leaves the rest of the file alone', async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'cron-test-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, 'x');
+    const raw = "5 4 * * * root echo 'it''s'  ";
+    const before = `# head  \n\n${raw}\n@daily root b \n\n# tail`;
+    writeFileSync(path, before);
+    chmodSync(path, 0o640);
+    const command = async (_p, script) => ({ output: execFileSync('/bin/sh', ['-c', script.replace("'/etc/cron.d/x'", `'${path}'`)], { encoding: 'utf8', stdio: 'pipe' }) });
+    const body = { file: '/etc/cron.d/x', index: 2, raw };
+    await cronOperation(null, { ...body, action: 'cron.toggle' }, command);
+    assert.equal(readFileSync(path, 'utf8'), before.replace(raw, `#controlnow-disabled ${raw}`));
+    await cronOperation(null, { ...body, action: 'cron.save', raw: `#controlnow-disabled ${raw}`, schedule: '@hourly', user: 'www', command: "printf '%s\\n' x" }, command);
+    const after = before.replace(raw, "#controlnow-disabled @hourly www printf '%s\\n' x");
+    assert.equal(readFileSync(path, 'utf8'), after);
+    assert.equal(statSync(path).mode & 0o777, 0o640);
+    await assert.rejects(cronOperation(null, { ...body, action: 'cron.toggle' }, command), /changed on the host/);
+    assert.equal(readFileSync(path, 'utf8'), after);
+    assert.deepEqual(readdirSync(dir), ['x']);
 });
