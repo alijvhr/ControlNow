@@ -1,4 +1,4 @@
-/* Contract: Task manager screen. mountProcessesView(root, ctx) lists host processes (polled while shown, pausable) with a summary strip, search filter, sortable columns (sort kept per viewer in localStorage), a quick Kill per row and a details sheet with Kill / Force kill. Returns { show, hide, reset }. */
+/* Contract: Task manager screen. mountProcessesView(root, ctx) lists host processes (polled while shown, pausable) with a summary strip, search filter, sortable columns (sort kept per viewer in localStorage), Kill / Force kill on each row and in a details sheet. Returns { show, hide, reset }. */
 import './systemd.css';
 import './views.css';
 import './processes.css';
@@ -112,8 +112,11 @@ export const mountProcessesView = (root, ctx) => {
                 el('span', { class: 'mono', text: p.command }),
                 el('small', { class: 'proc-sub', text: `${p.pid} · CPU ${fmtPercent(p.cpu, 1)} · RAM ${ram(p)}` }));
             link.addEventListener('click', () => openProcess(p));
-            const quick = ib('x', `Kill process ${p.pid}`, {}, 'dng');
-            quick.addEventListener('click', () => kill(p, KILLS[0]).catch((cause) => ctx.ui.toast(cause?.message ?? String(cause))));
+            const quick = el('div', { class: 'ra' }, ...KILLS.map((k) => {
+                const button = ib(k[2], `${k[1]} process ${p.pid}`, {}, 'dng');
+                button.addEventListener('click', () => kill(p, k).catch((cause) => ctx.ui.toast(cause?.message ?? String(cause))));
+                return button;
+            }));
             const row = tr([
                 el('span', { class: 'mono', text: String(p.pid) }),
                 el('div', { class: 'mt' }, el('span', { text: fmtPercent(p.cpu, 2) }), p.cpu == null ? null : bar(Math.min(100, p.cpu))),

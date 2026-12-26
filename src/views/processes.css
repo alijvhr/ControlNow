@@ -48,7 +48,7 @@
 }
 
 .v-processes .tr {
-    grid-template-columns: 58px 86px 112px 120px 120px minmax(0, 1fr) 36px;
+    grid-template-columns: 58px 86px 112px 120px 120px minmax(0, 1fr) 72px;
 }
 
 .v-processes .tr.th .proc-sort {
@@ -90,7 +90,7 @@
 
 @media (max-width: 1100px) {
     .v-processes .tr {
-        grid-template-columns: 58px 86px 112px minmax(0, 1fr) 36px;
+        grid-template-columns: 58px 86px 112px minmax(0, 1fr) 72px;
     }
 
     .v-processes .c-net,
