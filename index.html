@@ -376,13 +376,28 @@
                                     </div>
                                 </div>
                             </section>
-                            <section class="card" data-biometric hidden>
+                            <section class="card" data-app-lock-settings hidden>
                                 <div class="sec"><span class="lbl"><i data-icon="lock"></i>Security</span></div>
                                 <div class="prow">
                                     <i data-icon="fingerprint"></i>
-                                    <div>Biometric lock<small data-biometric-status>Unlock with fingerprint, face or device PIN on launch and after 30 seconds away</small></div>
-                                    <button class="switch" type="button" role="switch" aria-checked="false" aria-label="Biometric lock" data-biometric-toggle></button>
+                                    <div>App lock<small>Asked on launch and after 30 seconds away</small></div>
+                                    <select class="in lock-method" aria-label="App lock method">
+                                        <option value="off">Off</option>
+                                        <option value="password">Password</option>
+                                        <option value="pin">PIN</option>
+                                        <option value="biometric">Biometric</option>
+                                        <option value="passkey">Passkey</option>
+                                    </select>
                                 </div>
+                                <form class="lock-setup" novalidate hidden>
+                                    <label class="fld"><span></span><input class="in" type="password" maxlength="1024" autocomplete="new-password" /></label>
+                                    <label class="fld"><span>Repeat to confirm</span><input class="in" type="password" maxlength="1024" autocomplete="new-password" /></label>
+                                    <p class="error" role="alert"></p>
+                                    <div>
+                                        <button class="btn" type="button" data-app-lock-setup-cancel>Cancel</button>
+                                        <button class="btn pri" type="submit">Turn on</button>
+                                    </div>
+                                </form>
                             </section>
                             <section class="card" data-client-only>
                                 <div class="sec"><span class="lbl"><i data-icon="key-round"></i>SSH keys</span>
@@ -669,10 +684,13 @@
             </article>
         </template>
         <dialog class="app-lock" data-app-lock aria-label="ControlNow is locked">
-            <section class="card stack">
+            <form class="card stack" novalidate>
                 <h1>ControlNow is locked</h1>
-                <button class="btn pri" type="button" data-app-unlock><i data-icon="fingerprint"></i><span>Unlock</span></button>
-            </section>
+                <input class="in" type="password" maxlength="1024" autocomplete="current-password" hidden />
+                <p class="error" role="alert"></p>
+                <button class="btn pri" type="submit" data-app-unlock><i data-icon="lock"></i><span>Unlock</span></button>
+                <button class="btn" type="button" data-app-unlock-cancel hidden>Cancel</button>
+            </form>
         </dialog>
         <dialog class="dlg sm" data-terminal-paste aria-labelledby="terminal-paste-title">
             <form method="dialog">

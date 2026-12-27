@@ -18,7 +18,7 @@ import {
 import { initializeUpdates } from './updates.js';
 import { trackActivity } from './activity.js';
 import { exit, onBackButtonPress } from '@tauri-apps/api/app';
-import { mountBiometricLock } from './biometric.js';
+import { mountAppLock } from './app-lock.js';
 import { mountPanel, panelMode } from './panel.js';
 import { showFilePreview } from './file-preview.js';
 import { openTerminalSnippets } from './terminal-snippets.js';
@@ -2634,7 +2634,7 @@ const goBack = () => {
     showView(state.view !== 'host' && connected() ? 'host' : 'servers');
     return true;
 };
-if (native) mountBiometricLock(toast);
+mountAppLock(toast);
 if (native) onBackButtonPress(() => { if (!goBack()) exit(0); }).catch(() => {});
 views.host = mountHostView($('[data-view-root="host"]'), ctx);
 views.dnconfig = mountDnconfig($('[data-view-root="dnconfig"]'), ctx);

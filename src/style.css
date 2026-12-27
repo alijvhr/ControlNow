@@ -192,6 +192,27 @@ code {
     display: grid;
     place-items: center;
 }
+.app-lock form {
+    inline-size: min(100%, 340px);
+    padding: 20px;
+    gap: 12px;
+}
+.in.lock-method {
+    flex: none;
+    inline-size: auto;
+}
+.lock-setup {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 16px;
+    border-block-start: 1px solid var(--line);
+}
+.lock-setup > div {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
 .panel-sign-in {
     display: grid;
     place-items: center;
