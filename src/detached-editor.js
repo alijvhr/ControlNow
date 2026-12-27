@@ -1,6 +1,9 @@
 /* Contract: load and save one detached document through its owning ControlNow window. */
 import './style.css';
 import './detached-editor.css';
+import { undo } from '@codemirror/commands';
+import { Prec } from '@codemirror/state';
+import { keymap } from '@codemirror/view';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { createFileEditor, editorMode } from './file-editor.js';
 import { connectDetachedEditor } from './detached-files.js';
@@ -11,7 +14,6 @@ const panel = document.querySelector('.detached-editor');
 const title = document.querySelector('#editor-path');
 const status = document.querySelector('[data-editor-status]');
 const saveButton = document.querySelector('[data-editor-save]');
-const editor = createFileEditor(document.querySelector('[data-editor-content]'));
 let send;
 let loading = true;
 let closing = false;
@@ -20,9 +22,14 @@ let saveId = 0;
 let savedContent = '';
 let path = '';
 let saveTimeout;
+const editor = createFileEditor(document.querySelector('[data-editor-content]'), {
+    onChange: () => sync(),
+    extensions: Prec.high(keymap.of([{ key: 'Mod-s', run: () => { save(); return true; }, preventDefault: true }])),
+});
+const value = () => editor.view.state.sliceDoc();
 
 const sync = () => {
-    const dirty = editor.getValue() !== savedContent;
+    const dirty = value() !== savedContent;
     saveButton.disabled = loading || pendingContent !== null || !dirty;
     title.textContent = dirty ? `${path} •` : path;
 };
@@ -40,24 +47,18 @@ const receive = ({ type, snapshot, id, message }) => {
     if (type !== 'document' || !loading) return;
     path = snapshot.path;
     savedContent = snapshot.savedContent;
-    editor.setOption('mode', editorMode(path));
-    editor.setOption('lineSeparator', snapshot.lineSeparator);
-    editor.setValue(snapshot.content);
-    editor.setHistory(snapshot.history);
-    editor.setSelections(snapshot.selections, snapshot.primarySelection);
+    editor.load({ path: editorMode(path), snapshot: snapshot.editor });
     loading = false;
     panel.hidden = false;
     status.textContent = '';
     sync();
-    editor.refresh();
-    editor.scrollTo(snapshot.scroll.left, snapshot.scroll.top);
-    editor.focus();
+    editor.view.focus();
     send('opened').catch((error) => { status.textContent = String(error); });
 };
 
 const save = async () => {
     if (saveButton.disabled) return;
-    pendingContent = editor.getValue();
+    pendingContent = value();
     status.textContent = 'Saving…';
     sync();
     saveTimeout = setTimeout(() => saved('No response from the main window. Check the connection before retrying.'), 90_000);
@@ -68,12 +69,10 @@ const save = async () => {
     }
 };
 
-editor.on('change', sync);
-editor.addKeyMap({ 'Ctrl-S': save, 'Cmd-S': save });
 saveButton.addEventListener('click', save);
 document.querySelector('[data-editor-undo]').addEventListener('click', () => {
-    editor.undo();
-    editor.focus();
+    undo(editor.view);
+    editor.view.focus();
 });
 hydrateIcons();
 const initialize = async () => {
@@ -84,7 +83,7 @@ const initialize = async () => {
             return;
         }
         closing = true;
-        if (editor.getValue() !== savedContent && !(await confirmAction({
+        if (value() !== savedContent && !(await confirmAction({
             title: 'Discard unsaved changes?',
             message: path,
             confirmLabel: 'Discard',

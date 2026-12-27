@@ -35,7 +35,7 @@ Open the terminal’s **+** menu and choose **New host shell** for another host 
 
 Open **Shell** from a running Docker container to give it a separate tab. Container sessions try Bash first and then sh. Browser-panel container shells require ControlNow Server 1.4.1 or later.
 
-Each tab handles xterm colors, keyboard arrows, and the on-screen arrow buttons. Use the font size controls on the terminal toolbar to adjust text on the current device. Use **Snippets** to save, edit, delete, or insert a single-line command. Snippets are stored on the current device. Insertion leaves the command at the prompt for review before pressing Enter.
+Each tab handles xterm colors, keyboard arrows, and the on-screen arrow buttons. Use the font size controls on the terminal toolbar, or pinch with two fingers, to adjust text on the current device. Use **Snippets** to save, edit, delete, or insert a single-line command. Snippets are stored on the current device. Insertion leaves the command at the prompt for review before pressing Enter.
 
 Drag with a mouse, or touch and hold then drag, to select text in the terminal and Docker logs. On touch screens, drag the handles at either end of the terminal selection to adjust it, then tap the floating **Copy** button; tapping elsewhere clears it. Use **Copy** to copy the selection. In Docker logs, **Copy** copies the displayed log when there is no selection. In the terminal, **Ctrl+C** copies selected text and **Ctrl+V** pastes. To interrupt a running command, toggle the terminal's on-screen **Ctrl** button and press **C**.
 
@@ -63,7 +63,7 @@ Open **Rsync explorer** to copy a file or directory to the opposite pane. In the
 
 ## File editor
 
-Open a text file in **Files** and select **Edit**. The dark editor uses Darcula. On Linux and Windows select **Detach editor** to keep the file in its own window while you browse or open other files. Save from a detached window while its server is connected in the main window.
+Open a text file in **Files** and select **Edit**. The editor follows the app theme, with Darcula syntax colours in the dark theme. On Linux and Windows select **Detach editor** to keep the file in its own window while you browse or open other files. Save from a detached window while its server is connected in the main window.
 
 | Shortcut | Action |
 | --- | --- |
@@ -101,6 +101,8 @@ The browser PWA can be served as static files at the root of an HTTPS origin. Ad
 ## Build
 
 Use Node.js 24, Rust stable, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your target.
+
+The file editor and the terminal UI are the shared packages in `packages/editor` ([ide-editor](https://github.com/alijvhr/ide-editor), CodeMirror 6) and `packages/terminal` ([ide-terminal](https://github.com/alijvhr/ide-terminal)), Git submodules on their `1.x` branch that CodeNow also uses; change them in their repositories. Clone with `--recurse-submodules` or run `git submodule update --init` first.
 
 ```sh
 npm ci

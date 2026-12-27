@@ -1,8 +1,7 @@
 /* Contract: display Docker log snapshots in a read-only terminal with an optional line filter. */
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { terminalTheme } from '../terminal-theme.js';
-import { bindTouchSelection } from '../terminal-selection.js';
+import { bindTouchSelection, terminalTheme } from '@alijvhr/ide-terminal';
 import { writeClipboardText } from '../clipboard.js';
 
 const escapeSequence = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])/g;

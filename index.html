@@ -180,48 +180,7 @@
                     <section data-screen="cron" data-view-root="cron" hidden></section>
                     <section data-screen="journal" data-view-root="journal" hidden></section>
                     <section class="tscreen" data-screen="terminal" hidden>
-                        <div class="term">
-                            <div class="term-tb">
-                                <div class="terminal-tabs" role="group" aria-label="Terminal sessions" data-terminal-tabs></div>
-                                <details class="terminal-new" data-terminal-new>
-                                    <summary class="ib" title="New terminal" aria-label="New terminal"><i data-icon="plus"></i></summary>
-                                    <div class="menu">
-                                        <button type="button" data-terminal-open="shell">New host shell</button>
-                                        <button type="button" data-terminal-open="tmux">New tmux session</button>
-                                        <button type="button" data-terminal-open="attach">Attach to tmux</button>
-                                    </div>
-                                </details>
-                                <button class="btn" type="button" data-panel-restart-shell hidden>Open shell</button>
-                                <button class="ib" type="button" data-terminal-tool="snippets" title="Snippets" aria-label="Snippets"><i data-icon="bookmark"></i></button>
-                                <button class="ib xdesk" type="button" data-terminal-tool="copy" title="Copy selection" aria-label="Copy selection"><i data-icon="copy"></i></button>
-                                <button class="ib xdesk" type="button" data-terminal-tool="paste" title="Paste" aria-label="Paste"><i data-icon="clipboard-paste"></i></button>
-                                <div class="terminal-font-controls" role="group" aria-label="Terminal font size">
-                                    <button class="ib" type="button" data-terminal-tool="smaller" title="Decrease terminal font size" aria-label="Decrease terminal font size"><i data-icon="a-arrow-down"></i></button>
-                                    <button class="ib" type="button" data-terminal-tool="larger" title="Increase terminal font size" aria-label="Increase terminal font size"><i data-icon="a-arrow-up"></i></button>
-                                    <output class="sr-only" data-terminal-font-size></output>
-                                </div>
-                                <button class="ib" type="button" data-terminal-tool="clear" title="Clear" aria-label="Clear"><i data-icon="eraser"></i></button>
-                            </div>
-                            <div data-terminal class="terminal"></div>
-                            <div class="xkeys" role="group" aria-label="Terminal keys">
-                                <button type="button" data-terminal-key="escape">esc</button>
-                                <button type="button" data-terminal-key="tab">tab</button>
-                                <button type="button" data-terminal-modifier="ctrl" aria-pressed="false">ctrl</button>
-                                <button type="button" data-terminal-modifier="alt" aria-pressed="false">alt</button>
-                                <button type="button" data-terminal-key="up" aria-label="Up arrow"><i data-icon="arrow-up"></i></button>
-                                <button type="button" data-terminal-key="down" aria-label="Down arrow"><i data-icon="arrow-down"></i></button>
-                                <button type="button" data-terminal-key="left" aria-label="Left arrow"><i data-icon="arrow-left"></i></button>
-                                <button type="button" data-terminal-key="right" aria-label="Right arrow"><i data-icon="arrow-right"></i></button>
-                                <button type="button" data-terminal-tool="copy" aria-label="Copy selection"><i data-icon="copy"></i></button>
-                                <button type="button" data-terminal-tool="paste" aria-label="Paste"><i data-icon="clipboard-paste"></i></button>
-                                <button type="button" data-terminal-text="|">|</button>
-                                <button type="button" data-terminal-text="~">~</button>
-                                <button type="button" data-terminal-text="/">/</button>
-                                <button type="button" data-terminal-text="-">-</button>
-                                <button type="button" data-terminal-scroll="up" aria-label="Scroll up"><i data-icon="arrow-up-from-line"></i></button>
-                                <button type="button" data-terminal-scroll="down" aria-label="Scroll down"><i data-icon="arrow-down-to-line"></i></button>
-                            </div>
-                        </div>
+                        <div class="term" data-terminal></div>
                     </section>
                     <section data-screen="docker" data-view-root="docker" hidden></section>
                     <section data-screen="compose" hidden>
@@ -289,7 +248,7 @@
                         </div>
                         <div class="file-preview" data-file-preview hidden></div>
                         <div class="editor-label" data-file-edit-area>
-                            <textarea data-file-content spellcheck="false"></textarea>
+                            <div class="source-editor" data-file-content></div>
                         </div>
                     </dialog>
                     <section data-screen="vms" hidden>
@@ -690,21 +649,6 @@
                 <p class="error" role="alert"></p>
                 <button class="btn pri" type="submit" data-app-unlock><i data-icon="lock"></i><span>Unlock</span></button>
                 <button class="btn" type="button" data-app-unlock-cancel hidden>Cancel</button>
-            </form>
-        </dialog>
-        <dialog class="dlg sm" data-terminal-paste aria-labelledby="terminal-paste-title">
-            <form method="dialog">
-                <div class="dlg-h"><b id="terminal-paste-title">Paste into terminal</b></div>
-                <div class="dlg-b">
-                    <label class="fld">
-                        <span>Use your keyboard or touch menu to paste here.</span>
-                        <textarea class="in" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus></textarea>
-                    </label>
-                </div>
-                <div class="dlg-f">
-                    <button type="submit" class="btn" value="cancel">Cancel</button>
-                    <button type="submit" class="btn pri" value="paste">Paste</button>
-                </div>
             </form>
         </dialog>
         <div class="toast" data-toast role="status" hidden></div>

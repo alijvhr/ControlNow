@@ -1,56 +1,33 @@
 .source-editor {
-    display: flex;
-    flex-direction: column;
+    --editor-bg: var(--card2);
+    --editor-fg: var(--ink);
+    --editor-gutter: var(--card);
+    --editor-active-line: color-mix(in srgb, var(--ink) 5%, transparent);
+    --editor-selection: color-mix(in srgb, var(--accent) 30%, transparent);
+    --editor-match: color-mix(in srgb, var(--warn) 30%, transparent);
+    --fg: var(--ink);
+    --border: var(--line);
+    --accent-fg: var(--on-accent);
     block-size: 100%;
     min-block-size: 0;
 }
-.source-editor > .CodeMirror {
-    flex: 1;
-    block-size: auto;
-    min-block-size: 0;
-    margin: 0;
+.source-editor .cm-editor {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
 }
-.source-editor .CodeMirror {
+.source-editor .cm-scroller {
     font: var(--editor-font-size, 13px)/var(--editor-line-height, 1.6) var(--editor-font, var(--mono));
     touch-action: pan-x pan-y;
 }
-.source-editor-search {
-    padding-block-end: 8px;
+.source-editor .cm-search .cm-textfield {
+    font-size: 13px;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line);
 }
-.source-editor-search-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-.source-editor-search-row + .source-editor-search-row {
-    margin-block-start: 6px;
-}
-.source-editor-search-row input {
-    flex: 1 1 12rem;
-    min-inline-size: 0;
-}
-.source-editor-search-row button[aria-pressed='true'] {
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-}
-.source-editor-search-row output {
-    color: var(--muted);
-    font-size: 12px;
-}
-.source-editor .source-editor-match {
-    background: color-mix(in srgb, var(--warn) 35%, transparent);
-}
-.source-editor .source-editor-match.is-current {
-    background: color-mix(in srgb, var(--warn) 60%, transparent);
-    box-shadow: inset 0 -2px var(--warn);
-}
-.source-editor .source-editor-match-empty::before {
-    position: absolute;
-    block-size: 1em;
-    border-inline-start: 2px dotted var(--warn);
-    content: '';
-}
-.source-editor .source-editor-match-empty.is-current::before {
-    border-inline-start-style: solid;
+.source-editor .cm-search .cm-button {
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line);
 }

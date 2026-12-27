@@ -165,13 +165,12 @@
 .dn-picked { display: flex; flex-direction: column; }
 .dn-diff { display: flex; flex-direction: column; gap: 6px; min-block-size: 0; }
 .dn-diff-h { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; font-size: 12px; font-weight: 600; color: var(--muted); }
-.dn-diff .CodeMirror-merge, .dn-diff .CodeMirror-merge .CodeMirror { block-size: 65vh; }
-.dn-diff .CodeMirror-merge, .dn-diff .CodeMirror-merge-gap { border-color: var(--line); background: transparent; }
-.dn-diff .CodeMirror-merge-l-chunk { background: color-mix(in srgb, var(--warn) 16%, transparent); }
-.dn-diff .CodeMirror-merge-l-chunk-start { border-block-start-color: var(--warn); }
-.dn-diff .CodeMirror-merge-l-chunk-end { border-block-end-color: var(--warn); }
-.dn-diff .CodeMirror-merge-l-inserted, .dn-diff .CodeMirror-merge-l-deleted { background-image: none; background: color-mix(in srgb, var(--warn) 35%, transparent); }
-.dn-diff .CodeMirror-merge-collapsed-widget { color: var(--muted); background: var(--line); border-color: var(--line); }
+.dn-diff .cm-mergeView { max-block-size: 65vh; overflow: auto; border: 1px solid var(--line); --editor-bg: var(--card2); --editor-fg: var(--ink); --editor-gutter: var(--card); font: var(--editor-font-size, 13px)/var(--editor-line-height, 1.6) var(--editor-font, var(--mono)); }
+.dn-diff .cm-scroller { font: inherit; }
+.dn-diff .cm-mergeViewEditor + .cm-mergeViewEditor { border-inline-start: 1px solid var(--line); }
+.dn-diff .cm-changedLine { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.dn-diff .cm-changedText { background: color-mix(in srgb, var(--warn) 35%, transparent); }
+.dn-diff .cm-collapsedLines { color: var(--muted); background: var(--line); }
 .dn-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
 .dn-tools { display: flex; gap: 6px; flex-wrap: wrap; }
 .dn-hero { background: var(--card2); }

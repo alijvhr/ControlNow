@@ -1,15 +1,14 @@
 /* Contract: install dnconfig, then one list of installed repositories (sync, discard, per-file compare/push/discard), install more from Gitea, add files, and token/setup/update under settings, on the connected host. */
-import CodeMirror from 'codemirror';
-import DiffMatchPatch from 'diff-match-patch';
-import 'codemirror/addon/merge/merge.js';
-import 'codemirror/addon/merge/merge.css';
+import { MergeView } from '@codemirror/merge';
+import { EditorState } from '@codemirror/state';
+import { EditorView, lineNumbers } from '@codemirror/view';
+import { languageFor, loadLanguage, themeFor } from '@alijvhr/ide-editor';
 import { dnconfigAuthenticated, dnconfigRepository, dnconfigSetupItems } from '../dnconfig-operations.js';
 import { icon } from '../icons.js';
 import { deviceId, openText, sealText } from '../profiles.js';
+import { isDark } from '../ui.js';
 import { btn, el, empty, ib, lbl, pill } from './kit.js';
 
-// The merge addon reads these globals when it computes a diff.
-Object.assign(globalThis, { diff_match_patch: DiffMatchPatch, DIFF_DELETE: -1, DIFF_INSERT: 1, DIFF_EQUAL: 0 });
 const childPath = (directory, name) => `${directory === '/' ? '' : directory}/${name}`;
 const parentPath = (path) => path.slice(0, path.lastIndexOf('/')) || '/';
 // `git status -s` letters, worktree side first: what happened to the file on this server.
@@ -201,9 +200,16 @@ export function mountDnconfig(root, ctx) {
                 { label: 'Push to Gitea', icon: 'upload', primary: true, onClick: () => { run('add', repository, [path]); } },
             ],
         });
-        CodeMirror.MergeView(body, {
-            origLeft: data.original, value: data.current, readOnly: true, revertButtons: false,
-            lineNumbers: true, mode: ctx.editorMode(path), collapseIdentical: 3,
+        const language = await loadLanguage(languageFor(ctx.editorMode(path))).catch(() => []);
+        const side = (doc, label) => ({ doc, extensions: [
+            lineNumbers(), EditorState.readOnly.of(true), themeFor(isDark()), language,
+            EditorView.contentAttributes.of({ 'aria-label': label }),
+        ] });
+        new MergeView({
+            parent: body,
+            a: side(data.original, `Gitea version of ${path}`),
+            b: side(data.current, `Server version of ${path}`),
+            collapseUnchanged: { margin: 3, minSize: 4 },
         });
     }
 

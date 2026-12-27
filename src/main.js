@@ -1,9 +1,9 @@
 /* Contract: local profiles and direct native SSH with optional credential sync. */
+import { createTerminalTabs } from '@alijvhr/ide-terminal';
+import '@alijvhr/ide-terminal/style.css';
 import './style.css';
-import '@xterm/xterm/css/xterm.css';
-import { Terminal } from '@xterm/xterm';
-import { FitAddon } from '@xterm/addon-fit';
 import { canReconnect, nextAttempt, reconnectDelay } from './reconnect.js';
+import { undo } from '@codemirror/commands';
 import { createFileEditor, editorMode } from './file-editor.js';
 import { manageDetachedFiles } from './detached-files.js';
 import './external-links.js';
@@ -21,10 +21,7 @@ import { exit, onBackButtonPress } from '@tauri-apps/api/app';
 import { mountAppLock } from './app-lock.js';
 import { mountPanel, panelMode } from './panel.js';
 import { showFilePreview } from './file-preview.js';
-import { openTerminalSnippets } from './terminal-snippets.js';
 import { readClipboardText, writeClipboardText } from './clipboard.js';
-import { terminalTheme } from './terminal-theme.js';
-import { bindTouchSelection } from './terminal-selection.js';
 import * as ui from './ui.js';
 import { hydrateIcons, icon } from './icons.js';
 import { btn, dot, el, empty, ib, makeTable, pill, tr } from './views/kit.js';
@@ -63,7 +60,6 @@ const state = {
     socket: null,
     connectionMessage: '',
     parkedShells: new Map(),
-    terminalModifiers: { ctrl: false, alt: false },
     resources: new Map(),
     hash: null,
     filePath: null,
@@ -228,9 +224,7 @@ const closeFile = () => {
     panel.close();
     panel.hidden = true;
     $('[data-file-name]').textContent = '';
-    editor.clearSearch();
-    editor.setValue('');
-    editor.clearHistory();
+    editor.load({ path: 'file.sh' });
 };
 const resetFiles = () => {
     closeFile();
@@ -254,7 +248,7 @@ const resetFiles = () => {
 const canCloseFile = async () => !detaching && (
     !state.filePath ||
     Boolean(state.filePreview) ||
-    editor.getValue() === state.savedContent ||
+    editor.view.state.sliceDoc() === state.savedContent ||
     ui.confirmAction({
         title: 'Discard unsaved changes?',
         message: 'The file has edits that have not been saved.',
@@ -274,25 +268,16 @@ const detachedFiles = native && /Linux|Windows/.test(navigator.userAgent) && !/A
 const detachFile = async (button) => {
     if (!detachedFiles || !connected() || !state.hash || state.filePreview || detaching || state.fileRequest) return;
     const { filePath: path, hash, savedContent, socket } = state;
-    const selections = editor.listSelections();
-    const primarySelection = selections.findIndex(({ anchor, head }) =>
-        sameEditorPosition(anchor, editor.getCursor('anchor')) &&
-        sameEditorPosition(head, editor.getCursor('head')));
     detaching = true;
     button.disabled = true;
-    editor.setOption('readOnly', true);
+    editor.setReadOnly(true);
     try {
         await detachedFiles.open({
             host: editorHost(), path, hash,
             snapshot: {
                 path,
                 savedContent,
-                content: editor.getValue(),
-                lineSeparator: editor.getOption('lineSeparator'),
-                history: editor.getHistory(),
-                selections,
-                primarySelection,
-                scroll: editor.getScrollInfo(),
+                editor: editor.snapshot(),
             },
         });
         if (state.socket === socket && state.filePath === path) closeFile();
@@ -301,10 +286,9 @@ const detachFile = async (button) => {
     } finally {
         detaching = false;
         button.disabled = false;
-        editor.setOption('readOnly', false);
+        editor.setReadOnly(false);
     }
 };
-const sameEditorPosition = (left, right) => left.line === right.line && left.ch === right.ch;
 const crumb = (label, path) => el('button', { type: 'button', 'data-file-dir': path, text: label });
 const renderCrumbs = (path) => {
     const parts = path.split('/').filter(Boolean);
@@ -513,7 +497,6 @@ const showView = (view) => {
         }, gracePeriod);
     }
     const previous = state.view;
-    if (previous === 'terminal' && view !== previous) $('[data-terminal-new]').open = false;
     if (previous !== view) views[previous]?.hide?.();
     state.view = view;
     $('[data-app]').dataset.activeView = view;
@@ -543,76 +526,18 @@ const showView = (view) => {
     if (view === 'files') {
         if (!state.directoryLoaded && !state.directoryRequest)
             browseDirectory(state.directory);
-        if (state.filePath && !state.filePreview) setTimeout(() => editor.refresh(), 0);
     }
     if (view === 'nginx') loadNginx();
     if (inventories[view]) loadInventory(view);
 };
-const terminals = new Set();
-const terminalFontKey = 'controlnow-terminal-font-size';
-const minTerminalFont = 9;
-const maxTerminalFont = 22;
-const readTerminalFont = () => {
-    try {
-        const size = Number(localStorage.getItem(terminalFontKey));
-        if (Number.isInteger(size) && size >= minTerminalFont && size <= maxTerminalFont) return size;
-    } catch {
-        // Storage may be unavailable in private browsing.
-    }
-    return 13;
-};
-let terminalFont = readTerminalFont();
-const makeTerminal = () => {
-    const instance = new Terminal({
-        cursorBlink: true,
-        cursorStyle: 'bar',
-        fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", "Droid Sans Mono", monospace',
-        fontSize: terminalFont,
-        scrollback: 10000,
-        theme: terminalTheme(),
-    });
-    terminals.add(instance);
-    return instance;
-};
-document.addEventListener('themechange', () =>
-    terminals.forEach((instance) => {
-        instance.options.theme = terminalTheme();
-    }),
-);
+const terminalStorage = { font: 'controlnow-terminal-font-size', snippets: 'controlnow-terminal-snippets' };
 const activeTerminalSocket = () => state.socket?.activeTab ?? state.socket;
-const activeTerminal = () => activeTerminalSocket()?.terminal;
-const terminalTabs = () => state.socket ? [state.socket, ...state.socket.tabs] : [];
-const renderTerminalTabs = () => {
-    const active = activeTerminalSocket();
-    $('[data-terminal-tabs]').replaceChildren(...terminalTabs().map((socket, index) =>
-        el('div', { class: 'terminal-tab' },
-            el('button', {
-                type: 'button', 'data-terminal-tab': index, 'aria-pressed': String(active === socket),
-                title: socket.title, text: socket.title,
-            }),
-            ...(index ? [ib('x', `Close ${socket.title}`, { 'data-terminal-close': index })] : []),
-        ),
-    ));
-    $('[data-panel-restart-shell]').hidden = !active?.restartShell || active.starting || active.shellReady;
+const renderRestartShell = () => {
+    const socket = activeTerminalSocket();
+    const button = socket?.view.element.querySelector('[data-panel-restart-shell]');
+    if (button) button.hidden = !socket.restartShell || socket.starting || socket.shellReady;
 };
-const activateTerminal = (socket, focus = true) => {
-    if (!socket || !state.socket) return;
-    state.socket.activeTab = socket;
-    terminalTabs().forEach((tab) => { tab.element.hidden = tab !== socket; });
-    resetTerminalModifiers();
-    renderTerminalTabs();
-    if (state.view === 'terminal') {
-        fitTerminal();
-        if (panelMode && socket === state.socket) socket.restartShell?.();
-        if (focus) socket.terminal.focus();
-    }
-};
-const resetTerminalModifiers = () => {
-    state.terminalModifiers = { ctrl: false, alt: false };
-    $$('[data-terminal-modifier]').forEach((button) =>
-        button.setAttribute('aria-pressed', 'false'),
-    );
-};
+const activateTerminal = (socket, focus = true) => socket.view.activate(socket.item, focus);
 const disposeShell = (socket) => {
     if (socket.disposed) return;
     socket.disposed = true;
@@ -622,25 +547,20 @@ const disposeShell = (socket) => {
     clearInterval(socket.inventoryTimer);
     if (state.parkedShells.get(socket.profile.id) === socket) state.parkedShells.delete(socket.profile.id);
     socket.close?.().catch(() => {});
-    socket.unbindSelection?.();
-    terminals.delete(socket.terminal);
-    socket.terminal.dispose();
-    socket.element.remove();
+    // One terminal component per host shell; its tabs go with it.
+    if (socket.hostShell === socket) socket.view.destroy();
 };
 const clearHost = (message = '', retainShell = false) => {
-    resetTerminalModifiers();
-    $('[data-terminal-new]').open = false;
-    $('[data-terminal-paste]').close();
+    terminalSheet?.close();
     const socket = state.socket;
     if (socket && retainShell && socket.ready && socket.expiresAt > Date.now()) {
         clearInterval(socket.inventoryTimer);
-        terminalTabs().forEach((tab) => { tab.element.hidden = true; });
+        socket.view.element.hidden = true;
         state.parkedShells.set(socket.profile.id, socket);
     } else if (socket) disposeShell(socket);
     state.socket = null;
     $('[data-host-trust]').close();
     state.connectionMessage = message;
-    renderTerminalTabs();
     resetFiles();
     state.resources.clear();
     state.vmDetail = null;
@@ -654,7 +574,6 @@ const clearHost = (message = '', retainShell = false) => {
         $('[data-resource-message]', screen).textContent = '';
     });
     $$('[data-firewall-summary], [data-firewall-listening]').forEach((node) => node.replaceChildren());
-    $('[data-panel-restart-shell]').hidden = true;
     showView(panelMode ? 'prefs' : 'servers');
     render();
 };
@@ -698,171 +617,86 @@ const sendTerminalInput = (socket, input) => {
         })
         .catch((error) => toast(String(error)));
 };
-const terminalInput = (input) => sendTerminalInput(activeTerminalSocket(), input);
-const clearMobileTerminalInput = (instance) => {
-    if (!/Android|iPhone|iPad|iPod/.test(navigator.userAgent) &&
-        !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
-    const textarea = instance.textarea;
-    let composing = false;
-    let cleanupTimer;
-    const clearAfterInput = () => {
-        clearTimeout(cleanupTimer);
-        if (composing) return;
-        // xterm reads the textarea in a timer when the IME commits or sends key code 229.
-        // Clear it after that read so the next key cannot replay previously sent text.
-        cleanupTimer = setTimeout(() => {
-            if (!instance.options.screenReaderMode) textarea.value = '';
-        }, 0);
-    };
-    textarea.addEventListener('compositionstart', () => {
-        composing = true;
-        clearTimeout(cleanupTimer);
-    });
-    textarea.addEventListener('compositionend', () => {
-        composing = false;
-        clearAfterInput();
-    });
-    textarea.addEventListener('keydown', clearAfterInput, { capture: true });
-    textarea.addEventListener('keyup', clearAfterInput, { capture: true });
-    textarea.addEventListener('input', clearAfterInput, { capture: true });
+let terminalSheet;
+const openTerminalSheet = ({ title, body, onClose }) => {
+    terminalSheet = ui.openSheet({ title, body, icon: title === 'Terminal snippets' ? 'bookmark' : 'clipboard-paste' });
+    if (onClose) terminalSheet.element.addEventListener('close', onClose, { once: true });
+    return terminalSheet;
 };
-const bindTerminal = (instance, getSocket) => {
-    instance.attachCustomKeyEventHandler((event) => {
-        const key = event.key.toLowerCase();
-        // Leave clipboard shortcuts to the browser so xterm receives native copy and paste events.
-        // Ctrl+C copies only a selection; otherwise it must reach the shell as an interrupt.
-        if (!event.ctrlKey || event.altKey || event.metaKey) return true;
-        return !(key === 'v' || (key === 'c' && instance.hasSelection()));
+const createShellView = () => {
+    const view = createTerminalTabs($('[data-terminal]'), {
+        menu: () => connected() ? [
+            { label: 'New host shell', run: () => openTerminalTab('Host shell', { independent: true }) },
+            { label: 'New tmux session', run: () => newTmuxSession(state.socket) },
+            { label: 'Attach to tmux', run: () => pickTmuxSession(state.socket) },
+        ] : [],
+        clipboard: { read: readClipboardText, write: writeClipboardText },
+        openSheet: openTerminalSheet,
+        confirmDelete: (name) => ui.confirmAction({ title: `Delete ${name}?`, confirmLabel: 'Delete' }),
+        notify: (message) => toast(message),
+        storage: terminalStorage,
+        keyRow: 'touch',
+        onActivate: ({ session: { socket } }) => {
+            if (socket.disposed) return;
+            socket.hostShell.activeTab = socket;
+            renderRestartShell();
+            if (state.socket !== socket.hostShell || state.view !== 'terminal') return;
+            fitTerminal();
+            if (panelMode && socket === state.socket) socket.restartShell?.();
+        },
     });
-    instance.onData((input) => {
-        const socket = getSocket();
-        if (instance === activeTerminal()) {
-            if (state.terminalModifiers.ctrl && input.length === 1) {
-                const code = input.toUpperCase().charCodeAt(0);
-                if (code >= 64 && code <= 95) input = String.fromCharCode(code - 64);
-            }
-            if (state.terminalModifiers.alt) input = `\x1b${input}`;
-            resetTerminalModifiers();
-        }
-        let offset = 0;
-        while (offset < input.length) {
-            let end = Math.min(input.length, offset + 65536);
-            // A JavaScript chunk can end between the code units of a supplementary character.
-            const nextUnit = input.charCodeAt(end);
-            if (nextUnit >= 0xdc00 && nextUnit <= 0xdfff) end--;
-            sendTerminalInput(socket, { kind: 'text', input: input.slice(offset, end) });
-            offset = end;
-        }
-    });
-    instance.onBinary((input) => sendTerminalInput(getSocket(), {
-        kind: 'binary', input: Array.from(input, (byte) => byte.charCodeAt(0)),
-    }));
-    instance.onResize(({ cols, rows }) => sendTerminalInput(getSocket(), { kind: 'resize', cols, rows }));
+    const restart = el('button', { class: 'btn', type: 'button', 'data-panel-restart-shell': '', text: 'Open shell' });
+    restart.hidden = true;
+    view.element.querySelector('[data-tool]').before(restart);
+    return view;
 };
-const createShell = (profile, title) => {
-    const terminal = makeTerminal();
-    const fit = new FitAddon();
-    const element = document.createElement('div');
-    element.className = 'terminal-surface';
-    element.addEventListener('paste', () => {
-        if (terminal === activeTerminal()) resetTerminalModifiers();
-    }, { capture: true });
-    $('[data-terminal]').append(element);
-    terminal.loadAddon(fit);
-    const socket = { profile, title, terminal, fit, element };
-    bindTerminal(terminal, () => socket);
+const closeShell = (socket) => {
+    if (socket.disposed) return;
+    const { tabs } = socket.hostShell;
+    tabs.splice(tabs.indexOf(socket), 1);
+    disposeShell(socket);
+};
+/* A tab of the host shell `hostShell`, or without one a new host shell that cannot be closed. */
+const createShell = (profile, title, hostShell) => {
+    const socket = { profile, title };
+    socket.hostShell = hostShell ?? socket;
+    socket.view = hostShell?.view ?? createShellView();
+    socket.item = socket.view.open({
+        title,
+        closable: Boolean(hostShell),
+        session: ({ terminal }) => {
+            socket.terminal = terminal;
+            const send = (event) => sendTerminalInput(socket, event);
+            return {
+                socket,
+                ready: () => Boolean(socket.ready && (!socket.restartShell || socket.shellReady)),
+                input: (input) => send({ kind: 'text', input }),
+                binary: (input) => send({ kind: 'binary', input }),
+                resize: (cols, rows) => send({ kind: 'resize', cols, rows }),
+                close: () => closeShell(socket),
+            };
+        },
+    });
     return socket;
-};
-const renderTerminalFont = () => {
-    $('[data-terminal-tool="smaller"]').disabled = terminalFont === minTerminalFont;
-    $('[data-terminal-tool="larger"]').disabled = terminalFont === maxTerminalFont;
-    $('[data-terminal-font-size]').value = `Terminal font size ${terminalFont} pixels`;
-};
-const applyTerminalFont = (size) => {
-    terminalFont = Math.min(maxTerminalFont, Math.max(minTerminalFont, size));
-    try {
-        localStorage.setItem(terminalFontKey, String(terminalFont));
-    } catch {
-        // The size still applies for this session.
-    }
-    renderTerminalFont();
-    fitTerminal();
-};
-const copyTerminalSelection = async (instance) => {
-    const text = instance.getSelection();
-    if (!text) return toast('Select text in the terminal first.');
-    await writeClipboardText(text).then(() => toast('Copied.'), () => toast('Clipboard access was denied.'));
-    instance.clearSelection();
-};
-const terminalTool = async (tool) => {
-    const socket = activeTerminalSocket();
-    const instance = activeTerminal();
-    if (!instance) return;
-    if (tool === 'snippets') {
-        openTerminalSnippets((command) => {
-            if (activeTerminalSocket() !== socket || !socket.ready || (socket.restartShell && !socket.shellReady)) {
-                toast('Open a shell before inserting a snippet.');
-                return false;
-            }
-            resetTerminalModifiers();
-            instance.paste(command);
-            queueMicrotask(() => instance.focus());
-            return true;
-        });
-        return;
-    }
-    if (tool === 'copy') return copyTerminalSelection(instance);
-    if (tool === 'paste') {
-        const dialog = $('[data-terminal-paste]');
-        let text = await readClipboardText().catch(() => null);
-        if (activeTerminalSocket() !== socket || state.view !== 'terminal' || dialog.open) return;
-        if (text == null) {
-            const input = $('textarea', dialog);
-            dialog.returnValue = '';
-            dialog.showModal();
-            text = await new Promise((resolve) => dialog.addEventListener('close', () => {
-                resolve(dialog.returnValue === 'paste' ? input.value : '');
-                input.value = '';
-            }, { once: true }));
-        }
-        if (activeTerminalSocket() !== socket || state.view !== 'terminal') return;
-        if (text) {
-            resetTerminalModifiers();
-            instance.paste(text);
-        }
-    }
-    if (tool === 'smaller' || tool === 'larger') {
-        applyTerminalFont(terminalFont + (tool === 'larger' ? 1 : -1));
-        return;
-    }
-    if (tool === 'clear') instance.clear();
-    instance.focus();
 };
 const fitTerminal = () => {
     if (state.view !== 'terminal') return;
     if (window.visualViewport && window.matchMedia('(max-width: 760px)').matches)
         $('.app').style.setProperty('--app-height', `${window.visualViewport.height}px`);
-    const socket = activeTerminalSocket();
-    if (!socket) return;
-    // xterm caches DOM glyph widths when it opens. Measure only after revealing the shell.
-    if (socket.terminal.options.fontSize !== terminalFont) socket.terminal.options.fontSize = terminalFont;
-    if (!socket.terminal.element) {
-        socket.terminal.open(socket.element);
-        socket.unbindSelection = bindTouchSelection(socket.terminal, socket.element, () => copyTerminalSelection(socket.terminal));
-        clearMobileTerminalInput(socket.terminal);
-    }
-    socket.fit.fit();
+    activeTerminalSocket()?.view.fit();
 };
 window.addEventListener('resize', fitTerminal);
 window.visualViewport?.addEventListener('resize', fitTerminal);
+document.addEventListener('themechange', () =>
+    [state.socket, ...state.parkedShells.values()].forEach((socket) => socket?.view.refreshTheme()),
+);
 
 const openTerminalTab = async (title, target, command) => {
     if (!connected()) return;
     const host = state.socket;
-    const socket = createShell(host.profile, title);
+    const socket = createShell(host.profile, title, host);
     socket.tmuxId = target?.tmuxId;
     host.tabs.push(socket);
-    activateTerminal(socket);
     showView('terminal');
     fitTerminal();
     socket.terminal.focus();
@@ -947,15 +781,6 @@ const pickTmuxSession = async (host) => {
         if (sheet.element.open) status.textContent = error.message ?? String(error);
     }
 };
-const closeTerminalTab = (socket) => {
-    const host = state.socket;
-    if (!socket || socket === host) return;
-    const index = host.tabs.indexOf(socket);
-    host.tabs.splice(index, 1);
-    disposeShell(socket);
-    if (activeTerminalSocket() === socket) activateTerminal(host.tabs[index] ?? host.tabs[index - 1] ?? host);
-    else renderTerminalTabs();
-};
 const openVmConsole = (name) => {
     if (!connected() || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(name)) {
         toast('Invalid virtual machine name.');
@@ -992,7 +817,7 @@ const connect = async () => {
     if (profile.missingKey) return toast('The saved SSH key is unavailable. Choose an available key in server settings.');
     if (state.socket) return;
     const showWorkspace = (socket) => {
-        renderTerminalTabs();
+        renderRestartShell();
         state.connectionMessage = `Connected to ${profile.name}.`;
         render();
         const view = state.pendingView ?? 'host';
@@ -1006,6 +831,9 @@ const connect = async () => {
     if (parked && parked.expiresAt > Date.now()) {
         state.parkedShells.delete(profile.id);
         state.socket = parked;
+        parked.view.element.hidden = false;
+        // The size may have changed on another host while this shell was parked.
+        try { parked.view.setFontSize(Number(localStorage.getItem(terminalStorage.font)) || parked.view.fontSize); } catch { /* storage may be unavailable */ }
         activateTerminal(parked.activeTab ?? parked, false);
         showWorkspace(parked);
         return;
@@ -1026,7 +854,7 @@ const connect = async () => {
                 render();
                 refreshInventories();
             }
-            if (state.socket === socket) renderTerminalTabs();
+            if (state.socket === socket) renderRestartShell();
             fitTerminal();
             sendTerminalInput(socket, { kind: 'resize', cols: socket.terminal.cols, rows: socket.terminal.rows });
             socket.onShellReady?.();
@@ -1052,7 +880,7 @@ const connect = async () => {
                     toast(state.connectionMessage);
                 }
                 render();
-                renderTerminalTabs();
+                renderRestartShell();
             } else if (state.socket === socket) {
                 clearHost(socket.error || `Connection to ${profile.name} closed.`);
             } else {
@@ -1062,13 +890,12 @@ const connect = async () => {
         }
     };
     state.socket = socket;
-    activateTerminal(socket, false);
     const restartShell = async () => {
         if (socket.disposed || socket.starting || socket.shellReady) return;
         clearTimeout(socket.reconnect?.timer);
         socket.starting = true;
         socket.error = null;
-        renderTerminalTabs();
+        renderRestartShell();
         try {
             Object.assign(socket, nativeTerminal(profile, socket.terminal.cols, socket.terminal.rows, receive));
             await socket.start();
@@ -1985,7 +1812,7 @@ const editFile = async (action, path, button) => {
     const args = { action, path };
     if (saving) {
         if (!state.hash || state.filePreview || state.fileHost !== state.active) return false;
-        args.content = editor.getValue();
+        args.content = editor.view.state.sliceDoc();
         args.expectedHash = state.hash;
     } else if (!(await canCloseFile())) return false;
     if (state.socket !== socket || state.fileRequest) return false;
@@ -2022,15 +1849,12 @@ const editFile = async (action, path, button) => {
             if (previewing) {
                 state.filePreview = showFilePreview(preview, path, data);
             } else {
-                editor.clearSearch();
-                editor.setOption('mode', editorMode(data.path));
-                editor.setOption(
-                    'lineSeparator',
-                    /^[^\r\n]*\r\n/.test(data.content) ? '\r\n' : null,
-                );
-                editor.setValue(data.content);
-                editor.clearHistory();
-                state.savedContent = editor.getValue();
+                editor.load({
+                    doc: data.content,
+                    path: editorMode(data.path),
+                    lineSeparator: /^[^\r\n]*\r\n/.test(data.content) ? '\r\n' : undefined,
+                });
+                state.savedContent = editor.view.state.sliceDoc();
             }
             editButton.hidden = !state.filePreview?.editable;
             const panel = $('[data-file-editor]');
@@ -2038,8 +1862,7 @@ const editFile = async (action, path, button) => {
             if (!panel.open) panel.showModal();
             updateEditorViewport();
             if (!previewing) {
-                editor.refresh();
-                editor.focus();
+                editor.view.focus();
             }
         }
         return true;
@@ -2263,13 +2086,6 @@ const syncThemeControls = () => {
 document.addEventListener('themechange', syncThemeControls);
 document.addEventListener('keydown', (event) => {
     if (panelMode && !connected()) return;
-    const terminalMenu = $('[data-terminal-new]');
-    if (event.key === 'Escape' && terminalMenu.open) {
-        event.preventDefault();
-        terminalMenu.open = false;
-        $('summary', terminalMenu).focus();
-        return;
-    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.target.closest?.('.xterm')) {
         event.preventDefault();
         openPalette();
@@ -2278,7 +2094,7 @@ document.addEventListener('keydown', (event) => {
     if (!event.defaultPrevented && state.view === 'files' && $('[data-file-explorer]').hidden && connected() &&
         !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
         const filter = $('[data-file-filter]');
-        const canNavigate = target === filter || !target.closest?.('input:not([type=checkbox]), textarea, select, [contenteditable], dialog, [role=menu], [role=tablist], .xterm, .CodeMirror');
+        const canNavigate = target === filter || !target.closest?.('input:not([type=checkbox]), textarea, select, [contenteditable], dialog, [role=menu], [role=tablist], .xterm');
         if (canNavigate) {
             if (!event.shiftKey && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
                 event.preventDefault();
@@ -2307,7 +2123,7 @@ document.addEventListener('keydown', (event) => {
             }
         }
     }
-    if (event.key === '/' && !target.closest?.('input, textarea, select, .xterm, .CodeMirror, dialog')) {
+    if (event.key === '/' && !target.closest?.('input, textarea, select, .xterm, .cm-editor, dialog')) {
         const filter = $$('[data-screen]:not([hidden]) :is([data-server-search], [data-docker-filter], [data-systemd-search], [data-journal-search])').find((input) => input.offsetParent);
         if (filter) {
             event.preventDefault();
@@ -2324,8 +2140,6 @@ document.addEventListener('input', (event) => {
     if (event.target.matches('[data-file-filter]')) renderFileEntries();
 });
 document.addEventListener('click', async (event) => {
-    const terminalMenu = $('[data-terminal-new]');
-    if (terminalMenu.open && !terminalMenu.contains(event.target)) terminalMenu.open = false;
     const row = event.target.closest('[data-file-entry], [data-nginx-file]');
     const button = event.target.closest('button');
     if (row && !event.target.matches('[data-file-select]') && (!button || button.matches('[data-file-open]'))) {
@@ -2342,16 +2156,6 @@ document.addEventListener('click', async (event) => {
     }
     if (button.matches('[data-home]')) showView(connected() ? 'host' : 'servers');
     if (button.matches('[data-panel-restart-shell]')) state.socket?.restartShell?.();
-    if (button.matches('[data-terminal-tab]')) activateTerminal(terminalTabs()[Number(button.dataset.terminalTab)]);
-    if (button.matches('[data-terminal-close]')) closeTerminalTab(terminalTabs()[Number(button.dataset.terminalClose)]);
-    if (button.matches('[data-terminal-open]') && connected()) {
-        terminalMenu.open = false;
-        $('summary', terminalMenu).focus();
-        const action = button.dataset.terminalOpen;
-        if (action === 'shell') openTerminalTab('Host shell', { independent: true });
-        if (action === 'tmux') newTmuxSession(state.socket);
-        if (action === 'attach') pickTmuxSession(state.socket);
-    }
     if (button.matches('[data-palette]')) openPalette();
     if (button.matches('[data-server-switch]')) openServerSwitcher();
     if (button.matches('[data-more]')) openMore();
@@ -2360,36 +2164,6 @@ document.addEventListener('click', async (event) => {
     if (button.matches('[data-theme-cycle]'))
         ui.setTheme({ system: 'light', light: 'dark', dark: 'system' }[ui.getTheme()]);
     if (button.matches('[data-theme-set]')) ui.setTheme(button.dataset.themeSet);
-    if (button.matches('[data-terminal-modifier]')) {
-        const modifier = button.dataset.terminalModifier;
-        state.terminalModifiers[modifier] = !state.terminalModifiers[modifier];
-        button.setAttribute('aria-pressed', String(state.terminalModifiers[modifier]));
-        activeTerminal().focus();
-    }
-    if (button.matches('[data-terminal-key]')) {
-        const key = button.dataset.terminalKey;
-        const arrows = { up: 'A', down: 'B', right: 'C', left: 'D' };
-        if (arrows[key]) {
-            const { ctrl, alt } = state.terminalModifiers;
-            const modifier = 1 + (alt ? 2 : 0) + (ctrl ? 4 : 0);
-            const prefix = modifier > 1
-                ? `\x1b[1;${modifier}`
-                : activeTerminal().modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[';
-            terminalInput({ kind: 'text', input: prefix + arrows[key] });
-            resetTerminalModifiers();
-        } else {
-            activeTerminal().input({ escape: '\x1b', tab: '\t' }[key], true);
-        }
-        activeTerminal().focus();
-    }
-    if (button.matches('[data-terminal-tool]')) terminalTool(button.dataset.terminalTool);
-    if (button.matches('[data-terminal-text]')) {
-        activeTerminal().input(button.dataset.terminalText, true);
-        activeTerminal().focus();
-    }
-    if (button.matches('[data-terminal-scroll]')) {
-        activeTerminal().scrollPages(button.dataset.terminalScroll === 'up' ? -1 : 1);
-    }
     if (button.matches('[data-add]')) openProfileDialog();
     if (button.matches('[data-close]')) $('[data-profile-dialog]').close();
     if (button.matches('[data-refresh]'))
@@ -2440,7 +2214,7 @@ document.addEventListener('click', async (event) => {
     if (button.dataset.fileDownload) downloadFile(fileChild(state.directory, button.dataset.fileDownload), button);
     if (button.matches('[data-file-editor-download]')) downloadFile(state.filePath, button);
     if (button.dataset.fileDir) browseDirectory(button.dataset.fileDir);
-    if (button.matches('[data-file-undo]')) editor.undo();
+    if (button.matches('[data-file-undo]')) undo(editor.view);
     if (button.matches('[data-file-detach]')) await detachFile(button);
     if (button.matches('[data-nginx-tab]')) {
         state.nginxTab = button.dataset.nginxTab;
@@ -2484,7 +2258,7 @@ document.addEventListener('click', async (event) => {
 });
 document.addEventListener('submit', async (event) => {
     const form = event.target;
-    if (form.closest('[data-host-trust], [data-terminal-paste]')) return;
+    if (form.closest('[data-host-trust]')) return;
     event.preventDefault();
     if (form.matches('[data-file-path-form]')) {
         await browseDirectory($('[data-file-path]').value);
@@ -2584,7 +2358,6 @@ $('[data-sync-dialog]').addEventListener('close', () => {
 $('[data-native-download]').hidden = native || panelMode;
 hydrateIcons();
 syncThemeControls();
-renderTerminalFont();
 const ctx = {
     operate: (body, options) => operate(selectedProfile(), body, options),
     ui,

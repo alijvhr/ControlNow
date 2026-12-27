@@ -1,0 +1,8 @@
+[submodule "packages/editor"]
+	path = packages/editor
+	url = https://github.com/alijvhr/ide-editor.git
+	branch = 1.x
+[submodule "packages/terminal"]
+	path = packages/terminal
+	url = https://github.com/alijvhr/ide-terminal.git
+	branch = 1.x
