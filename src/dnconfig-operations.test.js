@@ -16,7 +16,7 @@ test('dnconfig installs the released tool and defaults directly, then reuses the
     const fixture = join(folder, 'release');
     writeFileSync(fixture, `#!/bin/sh
 case "$1" in
-    --help) printf '%s\\n' ' --initial-config --docker --nginx';;
+    --help) printf '%s\\n' ' --initial-config --docker --nginx <repo> discard <path>';;
     install|list|new|sync|config-ci)
         [ "$2" = show ] && { printf 'repo %s\n' "$3"; exit 0; };
         [ "$2" = discard ] || [ "$CONFIG_TOKEN" = "$FIXTURE_TOKEN" ] || exit 23;
@@ -69,7 +69,8 @@ esac
     assert.deepEqual(await run('show', { repository: 'config-ci', paths: [live] }),
         { path: live, original: `repo HEAD:${live.slice(1)}\n`, current: 'server\n' });
     await run('add', { repository: 'config-ci', paths: [live, '/etc/x'], token });
-    await run('discard', { repository: 'config-ci', paths: ['/etc/x'] });
+    mock('dnconfig', 'echo "usage: dnconfig <repo> add <path>"');
+    assert.match((await run('discard', { repository: 'config-ci', paths: ['/etc/x'] })).output, /Installed/);
     await run('new', { repository: 'config-host', paths: ['/etc/x/'], token });
     await run('reset', { repository: 'config-ci', paths: ['/etc/x'], token });
     await run('reset', { repository: 'config-ci', paths: [], token });

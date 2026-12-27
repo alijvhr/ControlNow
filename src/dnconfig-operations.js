@@ -136,9 +136,13 @@ export async function dnconfigOperation(profile, body, command) {
         return { path: paths[0], original, current };
     }
     const list = paths.map(quote).join(' ');
+    // `<repo> discard` exists since dnconfig v1.8.0; an older one would pass it to git, so update it first.
+    const discardTool = bootstrap(' discard ');
+    if (action === 'discard') return run(privilegedShell(`${discardTool}
+            exec "$tool" '${repository}' discard ${list}`), 120000);
     if (action === 'reset') {
         const discard = paths.length ? `"$tool" '${repository}' discard ${list} && ` : '';
-        return run(privilegedShell(`${requireExecutable}; ${input ? `${readToken} export CONFIG_TOKEN="$repository_token";` : ''}
+        return run(privilegedShell(`${paths.length ? discardTool : requireExecutable}; ${input ? `${readToken} export CONFIG_TOKEN="$repository_token";` : ''}
             ${discard}exec "$tool" sync '${repository}'`), 120000);
     }
     const args = action === 'new' ? `new '${repository}' ${list}`
