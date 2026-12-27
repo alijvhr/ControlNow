@@ -76,6 +76,8 @@ Open a text file in **Files** and select **Edit**. The dark editor uses Darcula.
 
 Find and Replace support case-sensitive, whole-word, and regular expression matching. Use **Replace All** to apply the replacement throughout the file.
 
+Set the editor and viewer font family, size, and line height in **Settings → Appearance → Editor font**. On a touch screen, pinch with two fingers on an open file to change the size. Each line or paragraph takes its own text direction, so right-to-left lines such as Persian align to the right.
+
 ## Downloads
 
 [GitHub Releases](https://github.com/alijvhr/ControlNow/releases) provides an ARM64 Android APK, a Windows x64 installer, an x86-64 Linux AppImage, and a PWA ZIP. Use the packaged app for direct SSH. The static PWA can manage and sync the vault. The Linux service can use the same PWA to serve an authenticated control panel for its own host. [Install the single-host web panel](https://github.com/alijvhr/ControlNow-Server#single-host-linux-web-panel)

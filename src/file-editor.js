@@ -16,6 +16,7 @@ import 'codemirror/mode/sql/sql.js';
 import 'codemirror/mode/php/php.js';
 import { isDark } from './ui.js';
 import { mountEditorSearch } from './file-editor-search.js';
+import './editor-font.js';
 import './file-editor.css';
 
 export const editorMode = (path) => {
@@ -164,6 +165,8 @@ export const createFileEditor = (textarea) => {
         mode: 'shell',
         theme: theme(),
     });
+    // Each line picks its own base direction, so RTL lines render right-to-left.
+    editor.on('renderLine', (cm, line, element) => { element.dir = 'auto'; });
     const input = editor.getInputField();
     input.setAttribute('aria-label', 'File editor');
     input.setAttribute('role', 'textbox');
@@ -192,10 +195,13 @@ export const createFileEditor = (textarea) => {
     });
 
     const updateTheme = () => editor.setOption('theme', theme());
+    const updateFont = () => editor.refresh();
     document.addEventListener('themechange', updateTheme);
+    document.addEventListener('editorfontchange', updateFont);
     const toTextArea = editor.toTextArea.bind(editor);
     editor.toTextArea = () => {
         document.removeEventListener('themechange', updateTheme);
+        document.removeEventListener('editorfontchange', updateFont);
         toTextArea();
         wrapper.remove();
     };

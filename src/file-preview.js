@@ -1,5 +1,6 @@
 /* Contract: display bytes from the selected host as an inert file preview. */
 import { el } from './views/kit.js';
+import { editorFont } from './editor-font.js';
 
 const EDIT_LIMIT = 5 * 1024 * 1024;
 // shortcut: render larger HTML and Markdown as paged source until formatting can stream.
@@ -86,7 +87,7 @@ const showFormatted = async (root, content, markdown, active) => {
             markdown ? import('marked') : null,
         ]);
         if (!active()) return;
-        const html = purify.default.sanitize(parser ? parser.marked.parse(content) : content, {
+        const sanitized = purify.default.sanitize(parser ? parser.marked.parse(content) : content, {
             ALLOWED_TAGS: ['a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'code', 'dd', 'details',
                 'div', 'dl', 'dt', 'em', 'figure', 'figcaption', 'h1', 'h2', 'h3', 'h4', 'h5',
                 'h6', 'hr', 'i', 'img', 'kbd', 'li', 'ol', 'p', 'pre', 's', 'small', 'span',
@@ -95,15 +96,25 @@ const showFormatted = async (root, content, markdown, active) => {
             ALLOW_DATA_ATTR: false,
             ALLOW_ARIA_ATTR: false,
             ALLOWED_URI_REGEXP: /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i,
+            // Without this the strict URI regexp also strips these plain-value attributes.
+            ADD_URI_SAFE_ATTR: ['colspan', 'dir', 'lang', 'rowspan', 'start'],
+            RETURN_DOM_FRAGMENT: true,
         });
+        // Every block picks its own base direction, so mixed RTL/LTR paragraphs each align correctly.
+        sanitized.querySelectorAll(':is(p, li, dt, dd, blockquote, h1, h2, h3, h4, h5, h6, td, th, caption, figcaption, summary):not([dir])')
+            .forEach((node) => node.setAttribute('dir', 'auto'));
+        const html = el('div', {}, sanitized).innerHTML;
+        const font = editorFont();
         const frame = el('iframe', { class: 'file-preview-frame', title: 'Formatted file', sandbox: '' });
         frame.srcdoc = `<!doctype html><meta charset="utf-8">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
             <style>
-                :root { color-scheme: light dark; font: 16px/1.5 system-ui; }
+                :root { color-scheme: light dark; font: ${Math.round(font.size * 16 / 13)}px/1.5 ${font.family || 'system-ui'}; }
                 body { margin: 20px; overflow-wrap: anywhere; }
                 img { max-width: 100%; }
                 pre { overflow: auto; }
+                ul, ol { padding-inline-start: 0; }
+                li { margin-inline-start: 1.5em; }
                 th, td { padding: 4px 8px; border: 1px solid GrayText; }
                 table { border-collapse: collapse; }
             </style>

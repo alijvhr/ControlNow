@@ -348,6 +348,33 @@
                                         <button type="button" data-theme-set="dark" aria-pressed="false"><i data-icon="moon"></i><span>Dark</span></button>
                                     </div>
                                 </div>
+                                <div class="prow editor-font-row">
+                                    <i data-icon="type"></i>
+                                    <div>Editor font<small>File editor and viewer. Pinch with two fingers on a file to zoom.</small></div>
+                                    <div class="editor-font-fields">
+                                        <input class="in" data-editor-font="family" list="editor-font-families" placeholder="Default monospace" aria-label="Editor font family" autocomplete="off" />
+                                        <datalist id="editor-font-families">
+                                            <option value="JetBrains Mono"></option>
+                                            <option value="Fira Code"></option>
+                                            <option value="Consolas"></option>
+                                            <option value="Courier New"></option>
+                                            <option value="monospace"></option>
+                                            <option value="Vazirmatn, sans-serif"></option>
+                                            <option value="system-ui"></option>
+                                            <option value="serif"></option>
+                                        </datalist>
+                                        <label class="editor-font-size">
+                                            <span class="sr-only">Editor font size</span>
+                                            <input type="range" min="8" max="40" step="1" data-editor-font="size" />
+                                            <output data-editor-font-size-label></output>
+                                        </label>
+                                        <label class="editor-font-size">
+                                            <span>Line height</span>
+                                            <input class="in" type="number" min="1" max="3" step="0.1" data-editor-font="lineHeight" />
+                                        </label>
+                                        <button class="btn" type="button" data-editor-font-reset><span>Reset</span></button>
+                                    </div>
+                                </div>
                             </section>
                             <section class="card" data-biometric hidden>
                                 <div class="sec"><span class="lbl"><i data-icon="lock"></i>Security</span></div>

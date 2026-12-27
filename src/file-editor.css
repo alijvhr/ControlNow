@@ -10,8 +10,9 @@
     min-block-size: 0;
     margin: 0;
 }
-.source-editor .cm-s-darcula {
-    font: 13px/1.6 var(--mono);
+.source-editor .CodeMirror {
+    font: var(--editor-font-size, 13px)/var(--editor-line-height, 1.6) var(--editor-font, var(--mono));
+    touch-action: pan-x pan-y;
 }
 .source-editor-search {
     padding-block-end: 8px;
