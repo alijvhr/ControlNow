@@ -34,6 +34,24 @@ const archiveSuffixes = [
 const archiveSuffix = (name) => archiveSuffixes.find(([suffix]) => suffix.test(name));
 export const archiveType = (name) => archiveSuffix(name)?.[1] ?? null;
 export const archiveStem = (name) => name.replace(archiveSuffix(name)?.[0] ?? '', '');
+/* Nests flat archive entries ("a/b/c.txt") into folders first, then files, each by name; folders the archive only implies get no size. */
+export function archiveTree(entries) {
+    const root = { children: new Map() };
+    for (const entry of entries) {
+        const parts = entry.name.split('/').filter((part) => part && part !== '.');
+        let node = root;
+        parts.forEach((part, index) => {
+            const last = index === parts.length - 1;
+            if (!node.children.has(part)) node.children.set(part, { name: part, type: 'directory', size: '', children: new Map() });
+            node = node.children.get(part);
+            if (last) Object.assign(node, { type: entry.type, size: entry.size });
+        });
+    }
+    const list = (node) => [...node.children.values()]
+        .map((child) => ({ ...child, children: list(child) }))
+        .sort((a, b) => (b.type === 'directory') - (a.type === 'directory') || a.name.localeCompare(b.name));
+    return list(root);
+}
 
 const decompress = { gzip: 'gzip -dc', bzip2: 'bzip2 -dc', xz: 'xz -dc', zstd: 'zstd -dcq' };
 const needsUnzip = "command -v unzip >/dev/null || { echo 'Install unzip on this host to open zip files.' >&2; exit 1; };";

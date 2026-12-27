@@ -74,6 +74,45 @@
 .file-explorer-archive .file-explorer-list {
     max-block-size: 60vh;
 }
+.file-explorer-tree ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.file-explorer-tree ul ul {
+    padding-inline-start: 18px;
+}
+.file-explorer-tree li {
+    display: block;
+    border-block-end: 1px solid var(--line);
+}
+.file-explorer-tree li:last-child {
+    border-block-end: 0;
+}
+.file-explorer-tree summary {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+}
+.file-explorer-tree summary::-webkit-details-marker {
+    display: none;
+}
+.file-explorer-tree summary > svg {
+    flex: none;
+    transition: transform 0.15s;
+}
+.file-explorer-tree details[open] > summary > svg {
+    transform: rotate(90deg);
+}
+.file-explorer-tree .file-explorer-size {
+    margin-inline-start: auto;
+}
+.file-explorer-tree li > .file-explorer-entry {
+    padding-inline-start: 24px;
+}
+.file-explorer-tree details[open] > summary {
+    border-block-end: 1px solid var(--line);
+}
 .file-explorer-actions {
     display: flex;
     align-items: center;

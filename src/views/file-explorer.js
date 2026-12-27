@@ -1,7 +1,7 @@
 /* Contract: cache remote directory listings, manage host files and browse rsync panes. */
 import { icon } from '../icons.js';
 import { writeClipboardText } from '../clipboard.js';
-import { archiveStem, archiveType, filePath } from '../file-operations.js';
+import { archiveStem, archiveTree, archiveType, filePath } from '../file-operations.js';
 import { confirmAction, openMenu, openSheet, toast } from '../ui.js';
 import { btn, el, ib } from './kit.js';
 import './file-explorer.css';
@@ -177,14 +177,21 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
                 );
                 return;
             }
-            const list = el('ul', { class: 'file-explorer-list', 'aria-label': 'Archive contents' });
+            const list = el('div', { class: 'file-explorer-list file-explorer-tree', role: 'group', 'aria-label': 'Archive contents' });
+            // Folders start open while filtering, or when the archive has a single top folder.
+            const branch = (nodes, open, deep) => el('ul', {}, nodes.map((node) => {
+                const row = el('span', { class: 'file-explorer-entry', title: node.type },
+                    icon({ directory: 'folder', file: 'file-text', symlink: 'link' }[node.type] ?? 'file'),
+                    el('span', { text: node.name }), el('span', { class: 'dim file-explorer-size', text: node.size }));
+                return el('li', {}, node.children.length
+                    ? el('details', { open }, el('summary', {}, icon('chevron-right'), row), branch(node.children, deep, deep))
+                    : row);
+            }));
             const show = (query) => {
-                const entries = data.entries.filter((entry) => entry.name.toLowerCase().includes(query.toLowerCase()));
-                list.replaceChildren(...entries.map((entry) => el('li', {},
-                    el('span', { class: 'file-explorer-entry', title: entry.type },
-                        icon({ directory: 'folder', file: 'file-text', symlink: 'link' }[entry.type] ?? 'file'), el('span', { text: entry.name })),
-                    el('span', { class: 'dim', text: entry.size }))));
-                if (!entries.length) list.append(el('li', { class: 'dim', text: query ? 'No matching files.' : 'Empty archive.' }));
+                const tree = archiveTree(data.entries.filter((entry) => entry.name.toLowerCase().includes(query.toLowerCase())));
+                list.replaceChildren(tree.length
+                    ? branch(tree, Boolean(query) || tree.length === 1, Boolean(query))
+                    : el('p', { class: 'dim', text: query ? 'No matching files.' : 'Empty archive.' }));
             };
             const filter = data.entries.length > 20 ? el('input', { class: 'in', type: 'search', placeholder: 'Filter files…', 'aria-label': 'Filter archive contents' }) : null;
             filter?.addEventListener('input', () => show(filter.value));

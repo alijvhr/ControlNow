@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { archiveStem, archiveType, fileOperation, humanSize } from './file-operations.js';
+import { archiveStem, archiveTree, archiveType, fileOperation, humanSize } from './file-operations.js';
 
 const exec = promisify(execFile);
 
@@ -91,6 +91,21 @@ test('permissions use absolute paths and exact octal modes for regular files and
     assert.deepEqual(await getMode(directory), { mode: '2750' });
     await chmod(directory, '750');
     assert.deepEqual(await getMode(directory), { mode: '750' });
+});
+
+test('archive entries nest into a tree, folders first', () => {
+    const tree = archiveTree([
+        { name: './b.txt', type: 'file', size: '1 B' },
+        { name: 'src/', type: 'directory', size: '0 B' },
+        { name: 'src/z.js', type: 'file', size: '2 B' },
+        { name: 'lib/a/x.c', type: 'file', size: '3 B' },
+    ]);
+    const shape = (nodes) => nodes.map(({ name, type, size, children }) => [name, type, size, shape(children)]);
+    assert.deepEqual(shape(tree), [
+        ['lib', 'directory', '', [['a', 'directory', '', [['x.c', 'file', '3 B', []]]]]],
+        ['src', 'directory', '0 B', [['z.js', 'file', '2 B', []]]],
+        ['b.txt', 'file', '1 B', []],
+    ]);
 });
 
 test('archive names are recognised by suffix', () => {
