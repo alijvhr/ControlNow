@@ -88,9 +88,13 @@ For Linux, make the AppImage executable and run it. Linux desktop requirements i
 
 Find your current ControlNow version in **Settings**. Web links in the installed app open in your system browser.
 
-On Windows x64, Linux x86-64 AppImage, or ARM64 Android, ControlNow checks for updates at startup and shows a blue dot when a newer version is available. To check again, open **App updates** and select **Check for updates**. On desktop, select **Install update** and save any open files before installing. Windows updates use the existing installation directory and reopen the app with its existing profile vault. Linux updates replace the running AppImage at its current path, which must be writable. Users on 1.2.0 or earlier need to install an updater-enabled release from GitHub once.
+On Windows x64, Linux x86-64 AppImage, or ARM64 Android, ControlNow checks for updates at startup and shows a blue dot when a newer version is available. To check again, open **App updates** and select **Check for updates**. Select **Install update** and save any open files before installing. Windows updates use the existing installation directory and reopen the app with its existing profile vault. Linux updates replace the running AppImage at its current path, which must be writable. Users on 1.2.0 or earlier need to install an updater-enabled release from GitHub once.
 
-On Android, select **Download update** to open the signed APK download in your system browser. Open the downloaded APK to install it. For the PWA, deploy the updated ZIP to your host.
+On Android, ControlNow downloads the signed APK inside the app and opens the system installer. The first time, Android asks you to allow ControlNow to install apps; allow it, then select **Install update** again. Android only accepts an update signed with the same key as the installed app.
+
+After an update, ControlNow removes its leftover files at the next launch: the downloaded installer from the Windows temp directory and the APK from the Android app cache. The Linux AppImage updater removes its backup when the install finishes.
+
+For the PWA, deploy the updated ZIP to your host. The PWA always loads the deployed version when it is online. Each release names its offline cache after its version, so the first visit after a deploy replaces the offline copy and deletes the old one.
 
 ## Sync
 

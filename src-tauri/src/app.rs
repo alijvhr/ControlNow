@@ -263,6 +263,28 @@ fn native_update_platform() -> Option<&'static str> {
     }
 }
 
+/// The Tauri updater exits into the NSIS installer before it can delete its download,
+/// so each update leaves `%TEMP%\ControlNow-<version>-updater-*` behind.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn is_update_leftover(name: &str) -> bool {
+    name.get(..11)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("ControlNow-"))
+        && name.contains("-updater-")
+}
+
+#[cfg(target_os = "windows")]
+fn remove_update_leftovers() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_str().is_some_and(is_update_leftover) {
+            // A still-running installer keeps its file locked; the next launch retries.
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -277,7 +299,11 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_biometric::init());
+    let builder = builder
+        .plugin(tauri_plugin_biometric::init())
+        .plugin(tauri_plugin_apk_updater::init());
+    #[cfg(target_os = "windows")]
+    remove_update_leftovers();
 
     builder
         .manage(Terminals::default())
@@ -297,4 +323,18 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("Could not start ControlNow");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_update_leftover;
+
+    #[test]
+    fn matches_only_controlnow_updater_dirs() {
+        assert!(is_update_leftover("ControlNow-1.32.0-updater-a1B2c3"));
+        assert!(is_update_leftover("controlnow-1.32.0-updater-x"));
+        assert!(!is_update_leftover("ControlNow upgrade 123"));
+        assert!(!is_update_leftover("Other-1.0.0-updater-x"));
+        assert!(!is_update_leftover("ControlNow"));
+    }
 }

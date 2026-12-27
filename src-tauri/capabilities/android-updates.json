@@ -1,0 +1,7 @@
+{
+    "identifier": "android-updates",
+    "description": "Download a signed ControlNow APK and open the Android installer from the main window.",
+    "windows": ["main"],
+    "platforms": ["android"],
+    "permissions": ["apk-updater:default"]
+}

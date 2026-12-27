@@ -1,0 +1,4 @@
+"$schema" = "schemas/schema.json"
+[default]
+description = "Allows downloading and installing a ControlNow APK update."
+permissions = ["allow-install"]

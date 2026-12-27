@@ -14,7 +14,7 @@ required-features = ["app"]
 
 [features]
 default = ["app"]
-app = ["dep:tauri", "dep:base64", "dep:serde_json", "dep:tauri-plugin-opener", "dep:tauri-plugin-process", "dep:tauri-plugin-updater", "dep:tauri-plugin-biometric", "dep:tauri-plugin-clipboard-manager"]
+app = ["dep:tauri", "dep:base64", "dep:serde_json", "dep:tauri-plugin-opener", "dep:tauri-plugin-process", "dep:tauri-plugin-updater", "dep:tauri-plugin-biometric", "dep:tauri-plugin-apk-updater", "dep:tauri-plugin-clipboard-manager"]
 
 [build-dependencies]
 tauri-build = { version = "2" }
@@ -43,6 +43,7 @@ tauri-plugin-updater = { version = "2", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-biometric = { version = "2.5.0", optional = true }
+tauri-plugin-apk-updater = { path = "plugins/apk-updater", optional = true }
 
 # Full debug info made each dev build of this crate ~1.7 GB; line tables keep usable backtraces.
 [profile.dev]

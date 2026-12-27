@@ -1,0 +1,13 @@
+[package]
+name = "tauri-plugin-apk-updater"
+version = "1.0.0"
+edition = "2024"
+publish = false
+# tauri-build reads the Android library path through this link name.
+links = "tauri-plugin-apk-updater"
+
+[dependencies]
+tauri = { version = "2", default-features = false }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

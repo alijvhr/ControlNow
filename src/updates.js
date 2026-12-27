@@ -1,7 +1,6 @@
-/* Contract: native users can check for signed ControlNow releases and install or download them. */
+/* Contract: native users can check for signed ControlNow releases and install them from the app. */
 import { getVersion } from '@tauri-apps/api/app';
-import { invoke } from '@tauri-apps/api/core';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { check } from '@tauri-apps/plugin-updater';
 import { trackActivity } from './activity.js';
@@ -39,7 +38,7 @@ export const initializeUpdates = async (canCloseFile) => {
     const run = dialog.querySelector('[data-app-updates="run"]');
     const status = dialog.querySelector('[data-update-status]');
     const dot = document.querySelector('[data-update-dot]');
-    const actionLabel = android ? 'Download update' : 'Install update';
+    const actionLabel = 'Install update';
     let update = null;
     let checking;
 
@@ -54,10 +53,15 @@ export const initializeUpdates = async (canCloseFile) => {
     };
 
     const describeUpdate = () => update
-        ? android
-            ? `ControlNow ${update.version} is available. Download the APK to install it.`
-            : `ControlNow ${update.version} is available. Installing it will close the app.`
+        ? `ControlNow ${update.version} is available. Installing it will close the app.`
         : 'ControlNow is up to date.';
+
+    // The Android plugin downloads into the app cache, opens the system installer and clears the APK on next launch.
+    const installApk = (report) => {
+        const onProgress = new Channel();
+        onProgress.onmessage = ({ received, total }) => report(received, total);
+        return invoke('plugin:apk-updater|install', { url: update.url, onProgress });
+    };
 
     document.querySelectorAll('[data-update-version]').forEach((node) => {
         node.textContent = `Installed version ${version}`;
@@ -77,13 +81,13 @@ export const initializeUpdates = async (canCloseFile) => {
         run.disabled = close.disabled = true;
         try {
             if (update) {
-                if (android) {
-                    await openUrl(update.url);
-                    status.textContent = 'Download opened in your browser. Install the APK when the download finishes.';
-                    return;
-                }
                 if (!(await canCloseFile())) return;
                 status.textContent = `Downloading ControlNow ${update.version}…`;
+                if (android) {
+                    await trackActivity('Install ControlNow update', installApk);
+                    status.textContent = 'Confirm the installation in the Android installer.';
+                    return;
+                }
                 await trackActivity('Install ControlNow update', (report) => {
                     let total;
                     let received = 0;
