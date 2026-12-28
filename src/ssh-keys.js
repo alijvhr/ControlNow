@@ -6,13 +6,7 @@ import * as ui from './ui.js';
 
 const privateKey = /^-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----\r?\n[\s\S]+\r?\n-----END \1-----$/;
 
-export function resolveSshKey(profile, sshKeys) {
-    if (!profile?.keyId) return profile;
-    const key = sshKeys.find(({ id }) => id === profile.keyId);
-    return key
-        ? { ...profile, secret: key.secret, passphrase: key.passphrase }
-        : { ...profile, missingKey: true };
-}
+export { resolveSshKey } from '@alijvhr/ssh-vault';
 
 export function mountSshKeys(list, dialog) {
     const form = dialog.querySelector('form');

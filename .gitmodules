@@ -6,3 +6,7 @@
 	path = packages/terminal
 	url = https://github.com/alijvhr/ide-terminal.git
 	branch = 1.x
+[submodule "packages/vault"]
+	path = packages/vault
+	url = https://github.com/alijvhr/ssh-vault.git
+	branch = 1.x
