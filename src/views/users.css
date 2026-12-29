@@ -1,0 +1,7 @@
+.v-users .users-cell { display: flex; flex-direction: column; min-inline-size: 0; overflow-wrap: anywhere; }
+.v-users .users-cell small { font-size: 11px; }
+.v-users .users-state, .v-users .users-groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.v-users .users-groups { padding: 12px 16px; }
+.v-users .users-groups .ib { inline-size: 20px; block-size: 20px; }
+.v-users .users-toggle { margin-block-end: 8px; }
+.users-picker { display: flex; flex-wrap: wrap; gap: 10px 16px; max-block-size: 180px; overflow-y: auto; }

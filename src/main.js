@@ -33,6 +33,7 @@ import { archiveType } from './file-operations.js';
 import { mountFileBulk } from './views/file-bulk.js';
 import { mountJournalView, mountSystemdView } from './views/systemd.js';
 import { mountCronView } from './views/cron.js';
+import { mountUsersView } from './views/users.js';
 import { mountProcessesView } from './views/processes.js';
 import { mountNginxLogs } from './views/nginx-logs.js';
 import { mountDnconfig } from './views/dnconfig.js';
@@ -90,6 +91,7 @@ const names = {
     processes: 'Task manager',
     systemd: 'Systemd',
     cron: 'Cron jobs',
+    users: 'Users',
     journal: 'Journal',
     firewall: 'Firewall',
     prefs: 'Settings',
@@ -97,7 +99,7 @@ const names = {
 const pageIcons = {
     host: 'gauge', servers: 'server', docker: 'container', compose: 'layers', terminal: 'square-terminal',
     files: 'folder', vms: 'monitor', nginx: 'globe', firewall: 'shield', prefs: 'settings',
-    processes: 'cpu', systemd: 'list-checks', cron: 'clock', journal: 'scroll-text', dnconfig: 'settings-2', ci: 'webhook',
+    processes: 'cpu', systemd: 'list-checks', cron: 'clock', users: 'users', journal: 'scroll-text', dnconfig: 'settings-2', ci: 'webhook',
 };
 const inventories = {
     compose: 'compose.list',
@@ -466,6 +468,10 @@ const pageSetups = {
     cron: () => {
         setPageActions([refreshAction(), btn('plus', 'Add job', { 'data-page-act': 'cron-add' }, 'pri')]);
         setFab({ icon: 'plus', label: 'Add job', onClick: () => views.cron.openAdd() });
+    },
+    users: () => {
+        setPageActions([refreshAction(), btn('plus', 'Add user', { 'data-page-act': 'users-add' }, 'pri')]);
+        setFab({ icon: 'plus', label: 'Add user', onClick: () => views.users.openAdd() });
     },
     firewall: () => {
         setPageActions([
@@ -1955,6 +1961,7 @@ const refreshView = () => {
     if (inventories[state.view]) loadInventory(state.view);
     else if (state.view === 'nginx') loadNginx();
     else if (state.view === 'cron') views.cron.show();
+    else if (state.view === 'users') views.users.show();
 };
 const pageActs = {
     refresh: refreshView,
@@ -1966,6 +1973,7 @@ const pageActs = {
     'firewall-export': exportRules,
     'firewall-import': openImportSheet,
     'cron-add': () => views.cron.openAdd(),
+    'users-add': () => views.users.openAdd(),
 };
 const openServerSwitcher = () => {
     ui.openMenu({
@@ -2416,6 +2424,7 @@ views.docker = mountDockerView($('[data-view-root="docker"]'), ctx);
 views.processes = mountProcessesView($('[data-view-root="processes"]'), ctx);
 views.systemd = mountSystemdView($('[data-view-root="systemd"]'), ctx);
 views.cron = mountCronView($('[data-view-root="cron"]'), ctx);
+views.users = mountUsersView($('[data-view-root="users"]'), ctx);
 views.journal = mountJournalView($('[data-view-root="journal"]'), ctx);
 if (desktop) {
     $('[data-app]').setAttribute('data-desktop', '');

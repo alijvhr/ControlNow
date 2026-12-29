@@ -3,6 +3,7 @@ import { UFW_RULE_EDITOR, UFW_RULE_EXPORT } from './firewall.js';
 import { buildUfwImport, buildUfwRule } from './firewall-rule.js';
 import { systemdOperation } from './systemd-operations.js';
 import { cronOperation } from './cron-operations.js';
+import { usersOperation } from './users-operations.js';
 import { vmHardwareOperation } from './vm-operations.js';
 import { nginxLogFiles } from './nginx-log-files.js';
 import { fileOperation } from './file-operations.js';
@@ -189,6 +190,8 @@ async function dispatch(profile, body, { command, files }) {
         return ciOperation(profile, body, command);
     if (action.startsWith('cron.'))
         return cronOperation(profile, body, command);
+    if (action.startsWith('users.'))
+        return usersOperation(profile, body, command);
     if (/^vm\.(config|cpu|memory|autostart|media|define|disk\.(resize|add|remove)|net\.(add|update|remove))$/.test(action))
         return vmHardwareOperation(profile, body, command);
     if (action.startsWith('systemd.') || action === 'journal.query')
