@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "controlnow"
-version = "1.32.1"
+version = "1.33.0"
 dependencies = [
  "base64 0.22.1",
  "russh",
