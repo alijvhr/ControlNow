@@ -76,6 +76,7 @@ const state = {
     vmDetail: null,
     savedContent: '',
     ci: false,
+    tools: null,
 };
 const names = {
     servers: 'Servers',
@@ -106,10 +107,13 @@ const inventories = {
     vms: 'vm.list',
     firewall: 'firewall.status',
 };
+// Sections shown only when host.tools finds their tool; unknown (not probed yet or failed) shows them all.
+const toolViews = ['docker', 'compose', 'vms', 'nginx', 'firewall', 'systemd', 'journal', 'cron'];
 const connected = () => Boolean(state.active && state.socket?.ready);
 const visibleView = (view) =>
     !(view === 'servers' && (panelMode || (desktop && state.socket))) &&
     (view !== 'ci' || state.ci) &&
+    (!state.tools || !toolViews.includes(view) || state.tools.includes(view)) &&
     (['servers', 'prefs'].includes(view) || connected());
 const selectedProfile = () =>
     state.panelProfile ?? resolveSshKey(state.profiles.find((profile) => profile.id === state.active), state.sshKeys);
@@ -574,6 +578,7 @@ const clearHost = (message = '', retainShell = false) => {
     resetNginx();
     Object.values(views).forEach((view) => view.reset?.());
     state.ci = false;
+    state.tools = null;
     Object.keys(inventories).forEach((view) => {
         const screen = $(`[data-screen="${view}"]`);
         $('[data-resource-list]', screen).replaceChildren();
@@ -1145,8 +1150,20 @@ const loadInventory = async (view, background = false) => {
         if (state.socket === socket) renderInventory(view);
     }
 };
+const refreshTools = async () => {
+    const socket = state.socket;
+    try {
+        const { views: found } = await operate(selectedProfile(), { action: 'host.tools' }, { background: true });
+        if (state.socket !== socket || JSON.stringify(found) === JSON.stringify(state.tools)) return;
+        state.tools = found;
+    } catch {
+        return; // The next refresh retries; until then every section stays visible.
+    }
+    renderConnection();
+    if (!visibleView(state.view)) showView('host');
+};
 const refreshInventories = () => {
-    Object.keys(inventories).forEach((view) => loadInventory(view, true));
+    refreshTools().then(() => Object.keys(inventories).filter(visibleView).forEach((view) => loadInventory(view, true)));
     views.dnconfig?.detect();
     views.ci?.detect().then((found) => {
         if (found === state.ci) return;
@@ -2370,6 +2387,7 @@ const ctx = {
     operate: (body, options) => operate(selectedProfile(), body, options),
     ui,
     isConnected: connected,
+    hasView: visibleView,
     openFile: (path, button) => editFile('files.read', path, button),
     editorMode,
     openJournal: (unit) => {

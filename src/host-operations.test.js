@@ -53,3 +53,20 @@ test('compose items name the service behind each container', async () => {
         ['Not started', 'neutral', []],
     ]);
 });
+
+test('host.tools shows Compose only with docker and a service directory not starting with _', { skip: process.platform !== 'linux' }, async (t) => {
+    const dir = sandbox(t);
+    const bin = join(dir, 'bin');
+    const services = join(dir, 'services');
+    mkdirSync(bin);
+    mkdirSync(join(services, '_old'), { recursive: true });
+    writeFileSync(join(bin, 'docker'), '#!/bin/sh\n', { mode: 0o755 });
+    const operate = createOperator({ command: async (_p, script) =>
+        shell(`PATH=${bin}:/usr/bin:/bin; ${script.replaceAll('/opt/services', services)}`) });
+    let { views } = await operate(null, { action: 'host.tools' });
+    assert.ok(views.includes('docker'));
+    assert.ok(!views.includes('compose'));
+    mkdirSync(join(services, 'app'));
+    ({ views } = await operate(null, { action: 'host.tools' }));
+    assert.equal(views.filter((view) => view === 'compose').length, 1);
+});

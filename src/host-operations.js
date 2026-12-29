@@ -74,6 +74,12 @@ const lifecycle = (status) => {
     return 'neutral';
 };
 
+/* Prints the panel sections whose tool exists; Compose also needs a service directory not starting with _. */
+export const TOOLS_SCRIPT = `PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"; has() { command -v "$1" >/dev/null 2>&1; }
+has docker && echo docker && for dir in /opt/services/[!_]*/; do [ -d "$dir" ] && echo compose; break; done
+has virsh && echo vms; has nginx && echo nginx; has ufw && echo firewall
+has systemctl && echo systemd; has journalctl && echo journal; has crontab && echo cron; true`;
+
 /* One POSIX sh script; every section is optional so missing tools never abort it. */
 const METRICS_SCRIPT = [
     'export LC_ALL=C',
@@ -560,6 +566,8 @@ async function dispatch(profile, body, { command, files }) {
             `exec 9</etc/ufw; flock -x 9 && ufw --force delete allow ${port}/${body.protocol}`,
         );
     }
+    if (action === 'host.tools')
+        return { views: (await command(profile, TOOLS_SCRIPT)).output.split(/\s+/).filter(Boolean) };
     if (action === 'host.metrics')
         return parseMetrics(
             (await command(profile, `sh -c ${quote(METRICS_SCRIPT)}`)).output,

@@ -238,7 +238,11 @@ export const mountHostView = (root, ctx) => {
     };
     const slow = async (e, background = true) => {
         const ask = (body) => ctx.operate(body, { background });
-        const [services, list, images, filesystems] = await Promise.allSettled([ask({ action: 'host.services' }), ask({ action: 'docker.list' }), ask({ action: 'docker.images' }), ask({ action: 'host.filesystems' })]);
+        const docker = ctx.hasView?.('docker') ?? true;
+        dockerCard.hidden = !docker;
+        const skip = Promise.reject(new Error('Docker is not installed'));
+        skip.catch(() => {});
+        const [services, list, images, filesystems] = await Promise.allSettled([ask({ action: 'host.services' }), docker ? ask({ action: 'docker.list' }) : skip, docker ? ask({ action: 'docker.images' }) : skip, ask({ action: 'host.filesystems' })]);
         if (e !== epoch) return;
         if (services.status === 'fulfilled') state.services = services.value?.items ?? [];
         if (list.status === 'fulfilled') state.docker = { list: list.value?.items ?? [], images: images.status === 'fulfilled' ? (images.value?.items ?? []).length : state.docker?.images };
