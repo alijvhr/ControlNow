@@ -1604,23 +1604,6 @@ p.empty {
     background: var(--accent);
     color: var(--on-accent);
 }
-.term .xterm-viewport {
-    scrollbar-color: var(--term-scroll-thumb) var(--term);
-}
-.term .xterm-viewport::-webkit-scrollbar {
-    width: 10px;
-}
-.term .xterm-viewport::-webkit-scrollbar-track {
-    background: var(--term);
-}
-.term .xterm-viewport::-webkit-scrollbar-thumb {
-    border: 2px solid var(--term);
-    border-radius: 6px;
-    background: var(--term-scroll-thumb);
-}
-.term .xterm-viewport::-webkit-scrollbar-thumb:hover {
-    background: var(--term-scroll-hover);
-}
 /* ---------- files ---------- */
 .fcard {
     overflow: hidden;
