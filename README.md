@@ -8,6 +8,8 @@ Choose **Private key** and leave the key blank to use the current device's SSH a
 
 To reuse a key across servers, open **Settings → SSH keys → Add key**. Enter a name, paste the private key and supply its passphrase if it has one. In each server profile, choose **Private key** and select the saved key.
 
+To move servers to another device without sync, open **Settings → Servers**. **Export** writes your servers and the SSH keys they use to a file encrypted with a password you choose; installed apps show the text to copy and save as a file. **Import** reads that file and adds its servers without overwriting existing ones.
+
 The installed app supports hybrid post-quantum key exchange with ML-KEM and SNTRUP, as well as Curve25519, NIST ECDH, and SHA-2 Diffie–Hellman. It checks the pinned host fingerprint regardless of which key exchange is negotiated.
 
 ## Host administration

@@ -1695,11 +1695,41 @@ p.empty {
 }
 
 /* ---------- settings ---------- */
+[data-screen='prefs'] {
+    max-inline-size: 1120px;
+    margin-inline: auto;
+}
 .prefs {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
     align-items: start;
+}
+.prefs .sec {
+    justify-content: space-between;
+    min-block-size: 56px;
+    padding: 12px 16px;
+}
+.prefs .sec .lbl {
+    font-size: 13px;
+    color: var(--ink);
+}
+.prefs .prow {
+    min-block-size: 64px;
+}
+.prefs .prow > svg.icon {
+    box-sizing: border-box;
+    flex: none;
+    inline-size: 32px;
+    block-size: 32px;
+    padding: 8px;
+    border-radius: 9px;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+}
+.prefs .prow > .error {
+    flex: 1;
+    margin: 0;
 }
 .prow {
     display: flex;
@@ -1734,6 +1764,7 @@ p.empty {
 }
 .prow > div.editor-font-fields {
     flex: 1 1 100%;
+    padding-inline-start: 44px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1892,6 +1923,16 @@ a.btn {
     }
     .g21 {
         grid-template-columns: minmax(0, 1fr);
+    }
+    [data-screen='prefs'] {
+        max-inline-size: 720px;
+    }
+    .prefs {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    /* It sits beside Appearance in two columns; in one column keyboard shortcuts matter least. */
+    .prefs-shortcuts {
+        order: 1;
     }
 }
 
@@ -2107,8 +2148,7 @@ a.btn {
     }
     .sgrid,
     .cgrid,
-    .vgrid,
-    .prefs {
+    .vgrid {
         grid-template-columns: minmax(0, 1fr);
     }
     .ph-search {
@@ -2120,6 +2160,9 @@ a.btn {
     }
     .prow:has(.theme-seg) {
         flex-wrap: wrap;
+    }
+    .prow > div.editor-font-fields {
+        padding-inline-start: 0;
     }
     /* sheets */
     dialog.ov {

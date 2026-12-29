@@ -41,6 +41,7 @@ import { parseUfwImport } from './firewall-rule.js';
 import { mountCiView } from './views/ci.js';
 import { openVmHardware } from './views/vm-config.js';
 import { mountSshKeys, resolveSshKey } from './ssh-keys.js';
+import { mountServerTransfer } from './server-transfer-ui.js';
 import {
     changeProfile,
     events,
@@ -2370,6 +2371,7 @@ $('[data-profile-dialog]').addEventListener('close', () =>
 );
 const renderSshKeys = mountSshKeys($('[data-ssh-keys]'), $('[data-ssh-key-dialog]'));
 renderSshKeys([], []);
+mountServerTransfer(() => state, { native });
 events.addEventListener('change', ({ detail }) => {
     applyProfiles(detail.profiles, detail.sshKeys);
     $$('[data-sync-status]').forEach((node) => {

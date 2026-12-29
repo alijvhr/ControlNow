@@ -339,6 +339,12 @@
                                     </div>
                                 </div>
                             </section>
+                            <section class="card prefs-shortcuts">
+                                <div class="sec"><span class="lbl"><i data-icon="keyboard"></i>Shortcuts</span></div>
+                                <div class="prow"><i data-icon="search"></i><div>Search everything</div><span class="kbd">Ctrl K</span></div>
+                                <div class="prow"><i data-icon="text-cursor-input"></i><div>Focus filter</div><span class="kbd">/</span></div>
+                                <div class="prow"><i data-icon="x"></i><div>Close popup</div><span class="kbd">Esc</span></div>
+                            </section>
                             <section class="card" data-app-lock-settings hidden>
                                 <div class="sec"><span class="lbl"><i data-icon="lock"></i>Security</span></div>
                                 <div class="prow">
@@ -363,17 +369,31 @@
                                 </form>
                             </section>
                             <section class="card" data-client-only>
+                                <div class="sec"><span class="lbl"><i data-icon="cloud"></i>Vault sync</span></div>
+                                <div class="prow">
+                                    <i data-icon="key-round"></i>
+                                    <div>Encrypted vault<small data-sync-status role="status">Connecting</small></div>
+                                    <button class="btn" type="button" data-sync-settings><i data-icon="settings-2"></i><span>Manage</span></button>
+                                </div>
+                            </section>
+                            <section class="card" data-client-only>
                                 <div class="sec"><span class="lbl"><i data-icon="key-round"></i>SSH keys</span>
                                     <button class="btn" type="button" data-add-ssh-key><i data-icon="plus"></i><span>Add key</span></button>
                                 </div>
                                 <div data-ssh-keys></div>
                             </section>
                             <section class="card" data-client-only>
-                                <div class="sec"><span class="lbl"><i data-icon="cloud"></i>Vault sync</span></div>
+                                <div class="sec"><span class="lbl"><i data-icon="server"></i>Servers</span></div>
                                 <div class="prow">
-                                    <i data-icon="key-round"></i>
-                                    <div>Encrypted vault<small data-sync-status role="status">Connecting</small></div>
-                                    <button class="btn" type="button" data-sync-settings><i data-icon="settings-2"></i><span>Manage</span></button>
+                                    <i data-icon="download"></i>
+                                    <div>Export<small>Password-encrypted file of your servers and their SSH keys</small></div>
+                                    <button class="btn" type="button" data-server-export><span>Export</span></button>
+                                </div>
+                                <div class="prow">
+                                    <i data-icon="upload"></i>
+                                    <div>Import<small>Adds servers from an export file. Nothing is overwritten.</small></div>
+                                    <button class="btn" type="button" data-server-import><span>Import</span></button>
+                                    <input type="file" accept=".json,application/json" data-server-import-file hidden />
                                 </div>
                             </section>
                             <section class="card">
@@ -391,17 +411,11 @@
                             </section>
                             <section class="card" data-panel-access hidden>
                                 <div class="sec"><span class="lbl"><i data-icon="key-round"></i>Panel access</span></div>
-                                <div class="prow"><div>Passkeys <small data-panel-count></small></div>
+                                <div class="prow"><i data-icon="fingerprint"></i><div>Passkeys <small data-panel-count></small></div>
                                     <button class="btn" type="button" data-panel-enroll hidden>Add passkey</button>
                                     <button class="btn" type="button" data-panel-clear hidden>Remove all passkeys</button>
                                 </div>
-                                <div class="prow"><p class="error" role="status"></p><button class="btn" type="button" data-panel-logout>Sign out</button></div>
-                            </section>
-                            <section class="card">
-                                <div class="sec"><span class="lbl"><i data-icon="keyboard"></i>Shortcuts</span></div>
-                                <div class="prow"><div>Search everything</div><span class="kbd">Ctrl K</span></div>
-                                <div class="prow"><div>Focus filter</div><span class="kbd">/</span></div>
-                                <div class="prow"><div>Close popup</div><span class="kbd">Esc</span></div>
+                                <div class="prow"><i data-icon="log-out"></i><p class="error" role="status"></p><button class="btn" type="button" data-panel-logout>Sign out</button></div>
                             </section>
                         </div>
                     </section>

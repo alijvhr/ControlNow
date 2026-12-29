@@ -3,6 +3,7 @@ import { trackActivity } from './activity.js';
 import { changeSshKey } from './profiles.js';
 import { btn, el } from './views/kit.js';
 import * as ui from './ui.js';
+import { icon } from './icons.js';
 
 const privateKey = /^-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----\r?\n[\s\S]+\r?\n-----END \1-----$/;
 
@@ -90,6 +91,7 @@ export function mountSshKeys(list, dialog) {
             edit.addEventListener('click', () => open(key));
             discard.addEventListener('click', () => remove(key));
             return el('div', { class: 'prow' },
+                icon('key-round'),
                 el('div', { class: 'ssh-key-name' }, key.name, el('small', { text: count === 1 ? 'Used by 1 server' : `Used by ${count} servers` })),
                 el('div', { class: 'ra' }, edit, discard),
             );
