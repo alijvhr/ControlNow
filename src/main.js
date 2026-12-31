@@ -1930,6 +1930,26 @@ $('[data-file-editor]').addEventListener('cancel', async (event) => {
     event.preventDefault();
     if (!state.fileRequest && (await canCloseFile())) closeFile();
 });
+// Without this a file dropped outside a drop zone replaces the app with the file.
+for (const type of ['dragover', 'drop']) document.addEventListener(type, (event) => {
+    if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+});
+const fileDropZone = $('[data-file-list]');
+fileDropZone.addEventListener('dragover', (event) => {
+    if (event.dataTransfer.types.includes('Files')) fileDropZone.classList.add('file-drop');
+});
+fileDropZone.addEventListener('dragleave', (event) => {
+    if (!fileDropZone.contains(event.relatedTarget)) fileDropZone.classList.remove('file-drop');
+});
+fileDropZone.addEventListener('drop', (event) => {
+    fileDropZone.classList.remove('file-drop');
+    if (!event.dataTransfer.types.includes('Files')) return;
+    if (!state.directoryLoaded || state.directoryRequest) return toast('Browse to a directory before uploading files.');
+    const items = [...event.dataTransfer.items].filter((item) => item.kind === 'file');
+    const files = items.filter((item) => !item.webkitGetAsEntry()?.isDirectory).map((item) => item.getAsFile());
+    if (files.length < items.length) toast('Folders are skipped; drop files only.');
+    uploadFiles(files, $('[data-file-upload]'));
+});
 document.addEventListener('change', (event) => {
     if (event.target.matches('[data-file-upload-picker]')) {
         const files = [...event.target.files];

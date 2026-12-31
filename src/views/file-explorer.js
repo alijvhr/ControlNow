@@ -73,12 +73,14 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
         const copy = btn(index ? 'arrow-left' : 'arrow-right', index ? 'Copy to left' : 'Copy to right', { 'data-sync-copy': index });
         const size = panel || index ? ib('hard-drive', 'Calculate disk usage', { 'data-sync-size': index }) : null;
         const form = el('form', { class: 'file-explorer-path', 'data-sync-path': index }, parent, path, el('button', { class: 'btn', type: 'submit', text: 'Go' }));
-        sidebar.append(el('section', { class: 'card file-explorer-pane', 'aria-label': name },
-            el('header', { class: 'file-explorer-header' }, el('h3', { text: name }), size, copy), form, filter, status, list));
-        return { path, filter, parent, list, status, copy, size, nativeLocal: !panel && index === 0, directory: null, selected: null, token: null };
+        const section = el('section', { class: 'card file-explorer-pane', 'aria-label': name },
+            el('header', { class: 'file-explorer-header' }, el('h3', { text: name }), size, copy), form, filter, status, list);
+        sidebar.append(section);
+        return { section, path, filter, parent, list, status, copy, size, nativeLocal: !panel && index === 0, directory: null, selected: null, token: null };
     });
     root.replaceChildren(el('div', { class: 'file-explorer-title' }, close, el('h2', { text: 'Rsync explorer' })), message, sidebar);
     let copying = false;
+    let dragged = null;
     let generation = 0;
     let revision = 0;
 
@@ -265,7 +267,7 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
             const kind = { directory: 'folder', file: 'file-text', symlink: 'link' }[entry.type] ?? 'file';
             const select = el('button', {
                 class: 'file-explorer-entry', type: 'button', 'data-sync-select': entry.name,
-                disabled: !supported(entry), 'aria-pressed': String(pane.selected?.name === entry.name), title: entry.type,
+                disabled: !supported(entry), draggable: String(supported(entry)), 'aria-pressed': String(pane.selected?.name === entry.name), title: entry.type,
             }, icon(kind), el('span', { text: entry.name }));
             const open = entry.type === 'directory' ? ib('chevron-right', `Open ${entry.name}`, { 'data-sync-directory': entry.name })
                 : !pane.nativeLocal && entry.type === 'file' ? ib('file-text', `Open ${entry.name}`, { 'data-sync-file': entry.name }) : null;
@@ -376,6 +378,35 @@ export function mountFileExplorer(root, { request, panel, currentDirectory, refr
             pane.list.querySelectorAll('[data-sync-select]').forEach((entry) => entry.setAttribute('aria-pressed', String(entry.dataset.syncSelect === pane.selected?.name)));
             updateButtons();
         }
+    });
+    // Dragging an entry onto the other pane copies it there, so server to local is a download.
+    const dropPane = (event) => dragged && panes.find((pane, index) => index !== dragged.index && pane.section.contains(event.target));
+    root.addEventListener('dragstart', (event) => {
+        const name = event.target.dataset?.syncSelect;
+        if (!name) return;
+        dragged = { index: Number(event.target.closest('[data-sync-pane]').dataset.syncPane), name };
+        event.dataTransfer.effectAllowed = 'copy';
+        event.dataTransfer.setData('text/plain', name);
+    });
+    root.addEventListener('dragend', () => {
+        dragged = null;
+        panes.forEach((pane) => pane.section.classList.remove('file-drop'));
+    });
+    root.addEventListener('dragover', (event) => {
+        const pane = dropPane(event);
+        panes.forEach((item) => item.section.classList.toggle('file-drop', item === pane));
+        if (!pane) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+    });
+    root.addEventListener('drop', (event) => {
+        if (!dropPane(event)) return;
+        event.preventDefault();
+        const from = panes[dragged.index];
+        from.selected = from.directory?.entries.find((entry) => entry.name === dragged.name) ?? null;
+        render(from);
+        if (from.copy.disabled) toast('Wait for the current copy or listing to finish.');
+        else copy(dragged.index);
     });
     root.addEventListener('submit', (event) => {
         if (!event.target.matches('[data-sync-path]')) return;
