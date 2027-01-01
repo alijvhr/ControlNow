@@ -159,6 +159,7 @@ const render = () => {
             $('[data-server-auth]', card).textContent = profile.keyId
                 ? state.sshKeys.find((key) => key.id === profile.keyId)?.name ?? 'Missing SSH key'
                 : authLabels[profile.auth] ?? profile.auth;
+            $('[data-server-sync]', card).textContent = profile.sync ? 'Vault' : 'Local';
             $('[data-server-tmux]', card).hidden = !profile.persistent;
             const label =
                 profile.id === state.active
@@ -428,6 +429,15 @@ const setFab = (spec) => {
     $('[data-app]').toggleAttribute('data-has-fab', Boolean(spec));
     syncActions();
 };
+const updateSyncSwitch = () => {
+    const form = $('[data-profile-form]');
+    const synced = state.profiles.find(({ id }) => id === form.elements.id.value)?.sync;
+    form.elements.sync.disabled = !state.signedIn;
+    $('[data-profile-sync-hint]').textContent = !state.signedIn
+        ? 'Sign in to Vault sync to change this.'
+        : synced ? 'Turn off to save a local copy and keep the vault original.'
+            : 'Includes credentials and the selected SSH key.';
+};
 const openProfileDialog = (profile) => {
     const form = $('[data-profile-form]');
     form.reset();
@@ -439,6 +449,7 @@ const openProfileDialog = (profile) => {
             else form.elements[key].value = value;
         }
     });
+    updateSyncSwitch();
     renderKeyOptions(form, profile?.keyId);
     syncAuthFields(form);
     $('[data-dialog-title]').textContent = profile ? 'Edit server' : 'Add a server';
@@ -1986,7 +1997,9 @@ const selectProfile = async (profile, view = 'host') => {
 const removeProfile = async (profile) => {
     if (!(await ui.confirmAction({
         title: `Delete ${profile.name}?`,
-        message: 'The saved connection is removed from your vault.',
+        message: profile.sync
+            ? 'This removes the server from the remote vault and every device syncing with it.'
+            : 'This removes the local connection from this device.',
         confirmLabel: 'Delete',
     }))) return;
     try {
@@ -2337,6 +2350,7 @@ document.addEventListener('submit', async (event) => {
             fingerprint: fields.get('fingerprint').trim(),
             auth: fields.get('auth'),
             persistent: form.elements.persistent.checked,
+            sync: form.elements.sync.checked,
             id,
         };
         const credential = payload.auth === 'key'
@@ -2380,7 +2394,7 @@ document.addEventListener('submit', async (event) => {
                 );
             await trackActivity('Save server', () => changeProfile(id, payload));
             $('[data-profile-dialog]').close();
-            toast('Server saved.');
+            toast(previous?.sync && !payload.sync ? 'Local copy saved. The vault original remains.' : 'Server saved.');
         } catch (error) {
             $('[data-profile-error]').textContent = error.message;
         }
@@ -2400,7 +2414,9 @@ const renderSshKeys = mountSshKeys($('[data-ssh-keys]'), $('[data-ssh-key-dialog
 renderSshKeys([], []);
 mountServerTransfer(() => state, { native });
 events.addEventListener('change', ({ detail }) => {
+    state.signedIn = detail.signedIn;
     applyProfiles(detail.profiles, detail.sshKeys);
+    if ($('[data-profile-dialog]').open) updateSyncSwitch();
     $$('[data-sync-status]').forEach((node) => {
         node.textContent = detail.status;
     });

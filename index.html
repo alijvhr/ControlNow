@@ -483,7 +483,7 @@
             </div>
             <form data-login>
                 <div class="dlg-b">
-                    <p class="dim">Sign in to sync saved servers and SSH keys across devices.</p>
+                    <p class="dim">Sign in, then enable sync on each server you want to share. Its credentials and selected SSH key will sync too.</p>
                     <label class="fld">
                         <span>Sync server</span>
                         <input class="in" name="server" type="url" required placeholder="https://sync.example.com" />
@@ -608,6 +608,11 @@
                             <input class="in" name="fingerprint" placeholder="SHA256:..." />
                         </label>
                         <label class="chk wide">
+                            <input name="sync" type="checkbox" role="switch" disabled />
+                            Sync with remote vault
+                            <em data-profile-sync-hint></em>
+                        </label>
+                        <label class="chk wide">
                             <input name="persistent" type="checkbox" />
                             Keep shell in tmux
                             <em>(remote tmux required)</em>
@@ -654,6 +659,7 @@
                 </div>
                 <div class="addr" data-server-addr></div>
                 <div class="chips">
+                    <span class="chip" data-server-sync></span>
                     <span class="chip" data-server-auth></span>
                     <span class="chip" data-server-tmux hidden><i data-icon="shell"></i>tmux</span>
                 </div>

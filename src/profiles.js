@@ -3,4 +3,4 @@ import { createVault } from '@alijvhr/ssh-vault';
 
 export const {
     sealText, openText, deviceId, events, refresh, initialize, changeProfile, changeSshKey, signIn, signOut,
-} = createVault({ database: 'controlnow', channel: 'controlnow-vault' });
+} = createVault({ database: 'controlnow', channel: 'controlnow-vault', selective: true });

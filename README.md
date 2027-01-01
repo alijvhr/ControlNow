@@ -101,7 +101,7 @@ For the PWA, deploy the updated ZIP to your host. The PWA always loads the deplo
 
 ## Sync
 
-The device keeps profiles and named SSH keys encrypted in the app's local storage. Open **Vault sync** to connect to your ControlNow Server and enter its vault password. Sync shares connection profiles and credentials across devices. Named SSH key sync requires ControlNow Server 1.5.0 or later. Existing local edits queue for upload until the sync server is reachable. Turning sync off keeps the local vault and direct connections available.
+The device keeps profiles and named SSH keys encrypted in the app's local storage. Open **Vault sync** to connect to your ControlNow Server and enter its vault password. New and imported servers stay local by default. In the server editor, turn on **Sync with remote vault** to share a connection, its credentials and its selected named key. Shared keys remain in the vault until removed from Settings. Turning the switch off saves a separate local copy while keeping the original synced. Removing a synced server deletes it on every connected device on the next sync. Named SSH key sync requires ControlNow Server 1.5.0 or later. Edits to synced servers queue for upload until the sync server is reachable. Turning sync off keeps the local vault and direct connections available.
 
 The browser PWA can be served as static files at the root of an HTTPS origin. Add that origin to the sync server's allowed client origins if you want to use browser sync.
 
