@@ -2389,7 +2389,14 @@ document.addEventListener('submit', async (event) => {
 $('[data-profile-dialog]').addEventListener('close', () =>
     $('[data-profile-form]').reset(),
 );
-const renderSshKeys = mountSshKeys($('[data-ssh-keys]'), $('[data-ssh-key-dialog]'));
+const renderSshKeys = mountSshKeys($('[data-ssh-keys]'), $('[data-ssh-key-dialog]'), {
+    onSaved: (id) => {
+        if (!$('[data-profile-dialog]').open) return;
+        const form = $('[data-profile-form]');
+        renderKeyOptions(form, id);
+        syncAuthFields(form);
+    },
+});
 renderSshKeys([], []);
 mountServerTransfer(() => state, { native });
 events.addEventListener('change', ({ detail }) => {

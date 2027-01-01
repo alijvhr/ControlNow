@@ -521,6 +521,10 @@
                         <textarea class="in" name="privateKey" rows="4" maxlength="65536" autocomplete="off" spellcheck="false"></textarea>
                     </label>
                     <label class="fld wide">
+                        <span>Or choose a private key file</span>
+                        <input class="in" type="file" data-ssh-key-file />
+                    </label>
+                    <label class="fld wide">
                         <span>Key passphrase <em>(optional)</em></span>
                         <input class="in" name="passphrase" type="password" maxlength="1024" autocomplete="new-password" />
                     </label>
@@ -578,10 +582,11 @@
                             <span>SSH password</span>
                             <input class="in" name="secret" type="password" autocomplete="new-password" />
                         </label>
-                        <label class="fld wide" data-key-field hidden>
-                            <span>Saved SSH key</span>
-                            <select class="in" name="keyId"></select>
-                        </label>
+                        <div class="fld wide" data-key-field hidden>
+                            <label for="profile-key">Saved SSH key</label>
+                            <select class="in" id="profile-key" name="keyId"></select>
+                            <button class="btn" type="button" data-add-profile-ssh-key>Add SSH key</button>
+                        </div>
                         <label class="fld wide" data-inline-key hidden>
                             <span>SSH private key <em>(optional; new profiles use local keys when blank)</em></span>
                             <textarea class="in" name="privateKey" rows="3" autocomplete="off"></textarea>

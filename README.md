@@ -6,7 +6,7 @@ You can enter a known SHA256 fingerprint when saving a server, or leave it blank
 
 Choose **Private key** and leave the key blank to use the current device's SSH agent or standard private-key files in the current user's `.ssh` directory. Load encrypted local keys into the agent before connecting. On devices where the app cannot access an agent or key files, paste a private key into the profile.
 
-To reuse a key across servers, open **Settings → SSH keys → Add key**. Enter a name, paste the private key and supply its passphrase if it has one. In each server profile, choose **Private key** and select the saved key.
+To reuse a key across servers, open **Settings → SSH keys → Add key**. You can also choose **Add SSH key** directly in the server editor under **Private key**. Enter a name, choose an OpenSSH or PEM private key file or paste its contents, and enter the passphrase if needed. In each server profile, choose **Private key** and select the saved key.
 
 To move servers to another device without sync, open **Settings → Servers**. **Export** writes your servers and the SSH keys they use to a file encrypted with a password you choose; installed apps show the text to copy and save as a file. **Import** reads that file and adds its servers without overwriting existing ones.
 

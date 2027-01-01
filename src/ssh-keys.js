@@ -4,16 +4,16 @@ import { changeSshKey } from './profiles.js';
 import { btn, el } from './views/kit.js';
 import * as ui from './ui.js';
 import { icon } from './icons.js';
-
-const privateKey = /^-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----\r?\n[\s\S]+\r?\n-----END \1-----$/;
+import { isPrivateKey, readPrivateKeyFile } from './ssh-key-file.js';
 
 export { resolveSshKey } from '@alijvhr/ssh-vault';
 
-export function mountSshKeys(list, dialog) {
+export function mountSshKeys(list, dialog, { onSaved = () => {} } = {}) {
     const form = dialog.querySelector('form');
     const error = dialog.querySelector('[data-ssh-key-error]');
     let editingId;
     let saving = false;
+    let fileRead = 0;
 
     const open = (key) => {
         form.reset();
@@ -28,13 +28,35 @@ export function mountSshKeys(list, dialog) {
     };
 
     document.querySelector('[data-add-ssh-key]').addEventListener('click', () => open());
+    document.querySelector('[data-add-profile-ssh-key]').addEventListener('click', () => open());
+    dialog.querySelector('[data-ssh-key-file]').addEventListener('change', async (event) => {
+        const file = event.target.files[0];
+        const read = ++fileRead;
+        if (!file) return;
+        error.textContent = '';
+        const submit = form.querySelector('[type=submit]');
+        submit.disabled = true;
+        try {
+            const secret = await readPrivateKeyFile(file);
+            if (read === fileRead && dialog.open) form.elements.privateKey.value = secret;
+        } catch (failure) {
+            if (read === fileRead && dialog.open) error.textContent = failure.message;
+        } finally {
+            if (read === fileRead) submit.disabled = false;
+            event.target.value = '';
+        }
+    });
     dialog.addEventListener('click', (event) => {
         if (!saving && event.target.closest('[data-close-ssh-key]')) dialog.close();
     });
     dialog.addEventListener('cancel', (event) => {
         if (saving) event.preventDefault();
     });
-    dialog.addEventListener('close', () => form.reset());
+    dialog.addEventListener('close', () => {
+        fileRead++;
+        form.reset();
+        form.querySelector('[type=submit]').disabled = false;
+    });
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (saving) return;
@@ -48,7 +70,7 @@ export function mountSshKeys(list, dialog) {
         button.disabled = true;
         error.textContent = '';
         try {
-            if (!name || /[\x00-\x1f\x7f]/.test(name) || (secret && !privateKey.test(secret))) {
+            if (!name || /[\x00-\x1f\x7f]/.test(name) || (secret && !isPrivateKey(secret))) {
                 throw new Error('Enter a key name and a private key in OpenSSH or PEM format.');
             }
             await trackActivity('Save SSH key', () => changeSshKey(id, (current) => {
@@ -58,6 +80,7 @@ export function mountSshKeys(list, dialog) {
                 return { id, name, secret: credential, ...(phrase && { passphrase: phrase }) };
             }));
             dialog.close();
+            onSaved(id);
             ui.toast('SSH key saved.');
         } catch (failure) {
             error.textContent = failure.message;
@@ -84,6 +107,7 @@ export function mountSshKeys(list, dialog) {
         }
         list.replaceChildren(...keys.map((key) => {
             const count = profiles.filter(({ keyId }) => keyId === key.id).length;
+            const usage = count === 1 ? 'Used by 1 server' : `Used by ${count} servers`;
             const edit = btn('pencil', 'Edit');
             const discard = btn('trash-2', 'Remove', { disabled: count > 0 });
             edit.setAttribute('aria-label', `Edit SSH key ${key.name}`);
@@ -92,7 +116,7 @@ export function mountSshKeys(list, dialog) {
             discard.addEventListener('click', () => remove(key));
             return el('div', { class: 'prow' },
                 icon('key-round'),
-                el('div', { class: 'ssh-key-name' }, key.name, el('small', { text: count === 1 ? 'Used by 1 server' : `Used by ${count} servers` })),
+                el('div', { class: 'ssh-key-name' }, key.name, el('small', { text: `${key.sync ? 'Vault' : 'Local'} · ${usage}` })),
                 el('div', { class: 'ra' }, edit, discard),
             );
         }));
