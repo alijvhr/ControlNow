@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="19 19 93 90" width="1488" height="1440" role="img" aria-label="ControlNow"><title>ControlNow</title>
+<defs><linearGradient id="controlnow0" x1="15%" y1="15%" x2="85%" y2="85%"><stop stop-color="#E5FC21"/><stop offset="1" stop-color="#79FA35"/></linearGradient></defs>
+
+<path fill="url(#controlnow0)" fill-rule="evenodd" d="M95.82 32.18A45 45 0 1 0 95.82 95.82L82.03 82.03A25.5 25.5 0 1 1 82.03 45.97Z M112 64A10 10 0 1 1 92 64A10 10 0 1 1 112 64Z"/>
+</svg>

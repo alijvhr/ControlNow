@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="42" fill="#18232c"/><text x="38" y="139" font-family="Arial" font-size="135" font-weight="bold" fill="#d2f36c">C</text><circle cx="146" cy="133" r="10" fill="#d2f36c"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="1024" height="1024" role="img" aria-label="ControlNow"><title>ControlNow</title><defs><linearGradient id="controlnow-tile" x1="15%" x2="85%" y1="15%" y2="85%"><stop stop-color="#E5FC21"/><stop offset="1" stop-color="#79FA35"/></linearGradient></defs>
+
+<path fill="url(#controlnow-tile)" d="M42 0H86C100 0 107 1.45 113.8 6.1C117 8.3 119.7 11 121.9 14.2C126.55 21 128 28 128 42V86C128 100 126.55 107 121.9 113.8C119.7 117 117 119.7 113.8 121.9C107 126.55 100 128 86 128H42C28 128 21 126.55 14.2 121.9C11 119.7 8.3 117 6.1 113.8C1.45 107 0 100 0 86V42C0 28 1.45 21 6.1 14.2C8.3 11 11 8.3 14.2 6.1C21 1.45 28 0 42 0Z"/>
+<path fill="#092014" fill-rule="evenodd" d="M95.82 32.18A45 45 0 1 0 95.82 95.82L82.03 82.03A25.5 25.5 0 1 1 82.03 45.97Z M112 64A10 10 0 1 1 92 64A10 10 0 1 1 112 64Z"/>
+</svg>

@@ -12,6 +12,7 @@ self.addEventListener('install', (event) => {
             ].map((match) => match[1]);
             await cache.addAll([
                 ...new Set(assets),
+                '/logo.svg',
                 '/icon-192.png',
                 '/icon-512.png',
                 '/manifest.webmanifest',
