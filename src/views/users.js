@@ -28,9 +28,10 @@ export const mountUsersView = (root, ctx) => {
     toggle.classList.add('users-toggle');
     const list = el('div', { class: 'card' });
     const addGroup = btn('plus', 'Add group');
+    const sshConfig = btn('settings-2', 'SSHD config');
     const groupList = el('div', { class: 'users-groups' });
     const groupCard = el('div', { class: 'card', hidden: true }, el('div', { class: 'sec' }, el('b', { text: 'Groups' }), addGroup), groupList);
-    root.append(el('div', { class: 'page' }, error, toggle, list, groupCard));
+    root.append(el('div', { class: 'page' }, error, el('div', { class: 'sec' }, toggle, sshConfig), list, groupCard));
     const report = (text = '') => { error.textContent = text; error.hidden = !text; };
 
     const load = async () => {
@@ -146,8 +147,36 @@ export const mountUsersView = (root, ctx) => {
             act({ action: 'users.lock', name: user.name, locked: true }, 'Password locked.');
     };
 
+    const editSshFile = async (action, title, subtitle, name) => {
+        try {
+            const result = await ctx.operate({ action: `ssh-host.${action}-read`, name });
+            const editor = el('textarea', { class: 'in users-ssh-editor', spellcheck: 'false', 'aria-label': title });
+            editor.value = result.content;
+            ctx.ui.openSheet({
+                title, subtitle, icon: 'key-round', size: 'sm', body: editor,
+                actions: [{ label: 'Cancel' }, { label: 'Save', primary: true, onClick: async () => {
+                    await ctx.operate({ action: `ssh-host.${action}-write`, name, hash: result.hash, content: editor.value });
+                    ctx.ui.toast(action === 'config' ? 'Configuration saved. Reload sshd to apply it.' : 'Authorized keys saved.');
+                } }],
+            });
+        } catch (cause) { report(messageOf(cause)); }
+    };
+
+    const generateKey = (user) => {
+        const passphrase = passwordField('Key passphrase (optional)');
+        const filename = field('Key filename in ~/.ssh', { value: 'id_ed25519' });
+        openForm({
+            title: 'Generate SSH key', subtitle: user.name,
+            fields: [el('p', { text: 'Creates an Ed25519 key pair on the host. Leave the passphrase blank to create an unencrypted private key. Existing files are never overwritten.' }), filename, passphrase],
+            label: 'Generate',
+            submit: () => apply({ action: 'ssh-host.generate', name: user.name, filename: value(filename).trim(), passphrase: value(passphrase) }, 'SSH key generated on the host.'),
+        });
+    };
+
     const menu = (user) => ctx.ui.openMenu({
         title: user.name, icon: 'users', items: [
+            { label: 'Authorized keys', icon: 'key-round', onSelect: () => editSshFile('keys', 'Authorized keys', user.name, user.name) },
+            { label: 'Generate SSH key', icon: 'key-round', onSelect: () => generateKey(user) },
             { label: 'Change password', icon: 'key-round', onSelect: () => changePassword(user) },
             { label: 'Change shell', icon: 'square-terminal', onSelect: () => changeShell(user) },
             { label: 'Edit groups', icon: 'users', onSelect: () => editGroups(user) },
@@ -196,6 +225,7 @@ export const mountUsersView = (root, ctx) => {
     };
 
     toggle.addEventListener('change', render);
+    sshConfig.addEventListener('click', () => editSshFile('config', 'SSHD configuration', 'Validated before saving. Reload sshd to apply changes.'));
     addGroup.addEventListener('click', () => {
         const name = field('Group name', { name: 'group' });
         openForm({ title: 'Add group', fields: [name], submit: () => apply({ action: 'users.group-add', group: value(name).trim() }, 'Group added.') });

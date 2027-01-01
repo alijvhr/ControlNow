@@ -5,3 +5,5 @@
 .v-users .users-groups .ib { inline-size: 20px; block-size: 20px; }
 .v-users .users-toggle { margin-block-end: 8px; }
 .users-picker { display: flex; flex-wrap: wrap; gap: 10px 16px; max-block-size: 180px; overflow-y: auto; }
+
+.dlg .users-ssh-editor { min-block-size: 320px; font-family: monospace; white-space: pre; }

@@ -4,6 +4,7 @@ import { buildUfwImport, buildUfwRule } from './firewall-rule.js';
 import { systemdOperation } from './systemd-operations.js';
 import { cronOperation } from './cron-operations.js';
 import { usersOperation } from './users-operations.js';
+import { sshHostOperation } from './ssh-host-operations.js';
 import { vmHardwareOperation } from './vm-operations.js';
 import { nginxLogFiles } from './nginx-log-files.js';
 import { fileOperation } from './file-operations.js';
@@ -196,6 +197,8 @@ async function dispatch(profile, body, { command, files }) {
         return ciOperation(profile, body, command);
     if (action.startsWith('cron.'))
         return cronOperation(profile, body, command);
+    if (action.startsWith('ssh-host.'))
+        return sshHostOperation(profile, body, command);
     if (action.startsWith('users.'))
         return usersOperation(profile, body, command);
     if (/^vm\.(config|cpu|memory|autostart|media|define|disk\.(resize|add|remove)|net\.(add|update|remove))$/.test(action))
