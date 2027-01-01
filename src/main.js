@@ -29,6 +29,7 @@ import { mountHostView } from './views/host.js';
 import { mountDockerView } from './views/docker.js';
 import { mountLogTerminal } from './views/log-terminal.js';
 import { mountFileExplorer } from './views/file-explorer.js';
+import { mountUploadPicker } from './upload-picker.js';
 import { archiveType } from './file-operations.js';
 import { mountFileBulk } from './views/file-bulk.js';
 import { mountJournalView, mountSystemdView } from './views/systemd.js';
@@ -1395,12 +1396,25 @@ const fileExplorer = mountFileExplorer($('[data-file-explorer]'), {
     onClose: () => pageSetups.files(),
 });
 const fileChild = (directory, name) => `${directory.replace(/\/$/, '')}/${name}`;
-const uploadFiles = async (files, button) => {
-    if (!connected() || !state.directoryLoaded || state.directoryRequest || !files.length) return;
-    const { socket, directory } = state;
+const uploadButton = $('[data-file-upload]');
+const uploadTarget = () => ({ socket: state.socket, directory: state.directory });
+let activeUpload;
+const uploadFiles = async (files, { socket, directory }) => {
+    if (!files.length) return;
+    if (!connected() || socket !== state.socket || directory !== state.directory)
+        return toast('The upload destination changed. Select the files again.');
+    if (activeUpload) {
+        if (activeUpload.socket !== socket || activeUpload.directory !== directory)
+            return toast('Wait for the current upload to finish.');
+        activeUpload.files.push(...files);
+        return;
+    }
     const profile = selectedProfile();
+    activeUpload = { socket, directory, files };
+    uploadButton.disabled = true;
     let uploaded = 0;
-    button.disabled = true;
+    let failed = 0;
+    let lastError;
     try {
         for (const file of files) {
             if (state.socket !== socket) break;
@@ -1408,18 +1422,23 @@ const uploadFiles = async (files, button) => {
                 await operate(profile, { action: 'files.upload', path: fileChild(directory, file.name), file }, { label: `Upload ${file.name}` });
                 uploaded++;
             } catch (error) {
-                toast(`${file.name}: ${error?.message ?? String(error)}`);
+                failed++;
+                lastError = `${file.name}: ${error?.message ?? String(error)}`;
             }
         }
-        if (uploaded === files.length) toast(`${uploaded} ${uploaded === 1 ? 'file' : 'files'} uploaded.`);
+        if (state.socket !== socket) return;
+        if (failed) toast(`${uploaded} uploaded, ${failed} failed. ${lastError}`);
+        else toast(`${uploaded} ${uploaded === 1 ? 'file' : 'files'} uploaded.`);
     } finally {
-        button.disabled = false;
+        activeUpload = null;
+        uploadButton.disabled = false;
         if (uploaded && state.socket === socket) {
             fileExplorer.invalidate();
             if (state.directory === directory && !state.directoryRequest) browseDirectory(directory);
         }
     }
 };
+const pickUploads = mountUploadPicker($('[data-file-upload-picker]'), uploadFiles);
 const transferDownload = async (path) => {
     const name = path.split('/').pop();
     const result = await operate(selectedProfile(), { action: 'files.download', path }, { label: `Download ${name}` });
@@ -1957,16 +1976,11 @@ fileDropZone.addEventListener('drop', (event) => {
     if (!event.dataTransfer.types.includes('Files')) return;
     if (!state.directoryLoaded || state.directoryRequest) return toast('Browse to a directory before uploading files.');
     const items = [...event.dataTransfer.items].filter((item) => item.kind === 'file');
-    const files = items.filter((item) => !item.webkitGetAsEntry()?.isDirectory).map((item) => item.getAsFile());
+    const files = items.filter((item) => !item.webkitGetAsEntry?.()?.isDirectory).map((item) => item.getAsFile()).filter(Boolean);
     if (files.length < items.length) toast('Folders are skipped; drop files only.');
-    uploadFiles(files, $('[data-file-upload]'));
+    uploadFiles(files, uploadTarget());
 });
 document.addEventListener('change', (event) => {
-    if (event.target.matches('[data-file-upload-picker]')) {
-        const files = [...event.target.files];
-        event.target.value = '';
-        uploadFiles(files, $('[data-file-upload]'));
-    }
     const form = event.target.closest('[data-profile-form]');
     if (form && [form.elements.auth, form.elements.useLocalKeys, form.elements.keyId].includes(event.target))
         syncAuthFields(form);
@@ -2263,7 +2277,7 @@ document.addEventListener('click', async (event) => {
     if (button.matches('[data-file-new]')) openNewFile();
     if (button.matches('[data-file-new-dir]')) openNewDirectory();
     if (button.matches('[data-file-upload]')) {
-        if (state.directoryLoaded && !state.directoryRequest) $('[data-file-upload-picker]').click();
+        if (state.directoryLoaded && !state.directoryRequest) pickUploads(uploadTarget());
         else toast('Browse to a directory before uploading files.');
     }
     if (button.matches('[data-file-explorer-open]')) {
